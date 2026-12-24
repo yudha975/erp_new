@@ -1,0 +1,9 @@
+DROP TABLE IF EXISTS asset_assignments;
+DROP TABLE IF EXISTS assets;
+DROP TABLE IF EXISTS asset_categories;
+DROP TABLE IF EXISTS stock_opname_lines;
+DROP TABLE IF EXISTS stock_opnames;
+DROP TABLE IF EXISTS stock_movements;
+DROP TABLE IF EXISTS items;
+DROP TABLE IF EXISTS units;
+DROP TABLE IF EXISTS item_categories;

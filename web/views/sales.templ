@@ -1,0 +1,563 @@
+package views
+
+import (
+	"axerp/internal/modules/customers"
+	"axerp/internal/modules/sales"
+)
+
+// SalesOrdersPage is the order queue.
+templ SalesOrdersPage(p Page, data SalesOrdersData) {
+	@Layout(p, salesOrdersBody(p, data))
+}
+
+templ salesOrdersBody(p Page, data SalesOrdersData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Sales Order</h1>
+				<p class="t-body mt-1 text-ink-2">
+					Pesanan pelanggan baru. Cek coverage dulu, lalu konversi ke Work Order untuk pemasangan.
+				</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				<a href="/work-orders" class="btn btn-ghost">
+					@Icon("clipboard-list", "size-4")
+					Work Order
+				</a>
+				<a href="/customers/prospects" class="btn btn-ghost">
+					@Icon("map-pin", "size-4")
+					Prospek
+				</a>
+				if data.CanManage {
+					<a href="/sales-orders/new" class="btn btn-primary">
+						@Icon("plus", "size-4")
+						Buat Sales Order
+					</a>
+				}
+			</div>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 lg:grid-cols-5">
+			@recapStat("Pending", itoa(data.Stats.Pending), "warning")
+			@recapStat("Aktif", itoa(data.Stats.Aktif), "success")
+			@recapStat("Prospek", itoa(data.Stats.Prospek), "primary")
+			@recapStat("Belum Tercover", itoa(data.Stats.Uncovered), "danger")
+			@recapStat("Dibatalkan", itoa(data.Stats.Cancelled), "neutral")
+		</div>
+
+		<div class="card mt-5 overflow-hidden">
+			<form method="get" action="/sales-orders" class="no-print grid grid-cols-1 items-end gap-3 border-b border-line p-5 sm:grid-cols-2 lg:grid-cols-4">
+				<div class="lg:col-span-2">
+					<label for="q" class="t-caption mb-1.5 block text-ink-2">Cari</label>
+					<div class="relative">
+						<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3">
+							@Icon("search", "size-4")
+						</span>
+						<input id="q" name="q" value={ data.Filter.Search } class="input pl-9" placeholder="No. order, nama, telepon, alamat…"></input>
+					</div>
+				</div>
+				<div>
+					<label for="status" class="t-caption mb-1.5 block text-ink-2">Status</label>
+					<select id="status" name="status" class="input">
+						<option value="" { selectedAttr(data.Filter.Status == "")... }>Semua</option>
+						for _, option := range []string{"pending", "aktif", "prospek", "cancelled"} {
+							<option value={ option } { selectedAttr(data.Filter.Status == option)... }>{ sales.StatusLabel(option) }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="coverage" class="t-caption mb-1.5 block text-ink-2">Coverage</label>
+					<select id="coverage" name="coverage" class="input">
+						<option value="" { selectedAttr(data.Filter.Coverage == "")... }>Semua</option>
+						<option value="covered" { selectedAttr(data.Filter.Coverage == "covered")... }>Tercover</option>
+						<option value="prospect" { selectedAttr(data.Filter.Coverage == "prospect")... }>Belum tercover</option>
+					</select>
+				</div>
+				<div class="flex items-center gap-2">
+					<button type="submit" class="btn btn-primary">
+						@Icon("filter", "size-4")
+						Terapkan
+					</button>
+					<a href="/sales-orders" class="btn btn-ghost">Reset</a>
+				</div>
+			</form>
+
+			if len(data.Orders) == 0 {
+				@EmptyState("cart", "Belum ada sales order", "Buat sales order pertama untuk calon pelanggan.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[1080px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">No. Order</th>
+								<th class="table-th">Pelanggan</th>
+								<th class="table-th">Paket</th>
+								<th class="table-th">Pembayaran</th>
+								<th class="table-th">Coverage</th>
+								<th class="table-th">Status</th>
+								<th class="table-th">Work Order</th>
+								<th class="table-th aksi-col text-right">Aksi</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, o := range data.Orders {
+								<tr class="table-row">
+									<td class="table-td font-medium text-ink">
+										{ o.Number }
+										<div class="t-caption text-ink-3">{ o.CreatedAt.In(jakarta()).Format("02 Jan 15:04") }</div>
+									</td>
+									<td class="table-td">
+										if o.CustomerID != nil {
+											<a href={ templ.SafeURL(orderCustomerLink(o)) } class="text-primary">{ o.CustomerName }</a>
+										} else {
+											<span class="text-ink">{ o.CustomerName }</span>
+										}
+										<div class="t-caption text-ink-3">{ emptyDash(o.CustomerPhone) }</div>
+          <div class="mt-1">@StatusBadge(orderRegistrationSummaryFor(o), orderRegistrationToneFor(o))</div>
+									</td>
+									<td class="table-td text-ink-2">{ emptyDash(o.PackageName) }</td>
+									<td class="table-td">
+										<div class="tabular-nums text-ink">{ rupiah(o.PaidAmount) }<span class="text-ink-3">{ " / " + rupiah(o.TotalAmount) }</span></div>
+										<div class="t-caption text-ink-3">{ sales.PaymentTypeLabel(o.PaymentType) }</div>
+									</td>
+									<td class="table-td">@StatusBadge(sales.CoverageLabel(o.CoverageStatus), sales.CoverageTone(o.CoverageStatus))</td>
+									<td class="table-td">@StatusBadge(sales.StatusLabel(o.Status), sales.StatusTone(o.Status))</td>
+									<td class="table-td">
+										if o.WOID != nil {
+											<a href={ templ.SafeURL(workOrderURL(*o.WOID)) } class="text-primary font-medium">{ o.WONumber }</a>
+										} else {
+											<span class="t-caption text-ink-3">—</span>
+										}
+									</td>
+									<td class="table-td text-right">
+										<a href={ templ.SafeURL(salesOrderURL(o.ID)) } class="btn btn-ghost py-1.5!">Detail</a>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+					@Pager(data.Pager, "/sales-orders", data.Query)
+			}
+		</div>
+	</div>
+}
+
+// SalesOrderFormPage creates an order (existing customer or new draft data).
+templ SalesOrderFormPage(p Page, order *sales.Order, packages []customers.Package, customerList []customers.Customer) {
+	@Layout(p, salesOrderFormBody(p, order, packages, customerList))
+}
+
+templ salesOrderFormBody(p Page, order *sales.Order, packages []customers.Package, customerList []customers.Customer) {
+	<div class="mx-auto max-w-4xl">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">{ orderFormTitle(order) }</h1>
+				<p class="t-body mt-1 text-ink-2">
+					Pelanggan lama bisa dicari langsung; pelanggan baru cukup isi datanya, sistem akan membuat record pelanggan saat konversi.
+				</p>
+			</div>
+			<a href="/sales-orders" class="btn btn-ghost">Kembali</a>
+		</div>
+
+		<form method="post" action={ templ.SafeURL(orderFormAction(order)) } class="space-y-5">
+			@CsrfField(p)
+			@SalesOrderFields(order, packages, customerList)
+			<div class="flex flex-wrap items-center justify-end gap-2">
+				<a href="/sales-orders" class="btn btn-ghost">Batal</a>
+				<button type="submit" class="btn btn-primary">Simpan Sales Order</button>
+			</div>
+		</form>
+	</div>
+}
+
+// SalesOrderFields is the shared form body (create + edit).
+templ SalesOrderFields(order *sales.Order, packages []customers.Package, customerList []customers.Customer) {
+	<div class="card space-y-4 p-5 sm:p-6" x-data="customerPicker" data-selected={ customerPickerJSONFor(orderCustomer(order, customerList)) }>
+		<h2 class="t-h2 text-ink">Calon Pelanggan</h2>
+
+		<div>
+			<label for="customer_search" class="t-caption mb-1.5 block text-ink-2">Cari pelanggan lama (opsional)</label>
+			<input id="customer_search" class="input" placeholder="Nama, kode, atau nomor HP…" x-model="term" @input.debounce.300ms="search()" autocomplete="off"></input>
+			<input type="hidden" name="customer_id" :value="selected ? selected.id : ''"></input>
+			<div x-show="results.length > 0" x-cloak class="mt-3 overflow-hidden rounded-xl border border-line">
+				<template x-for="hit in results" :key="hit.id">
+					<button type="button" class="flex w-full flex-col items-start gap-0.5 border-b border-line p-3 text-left last:border-0 hover:bg-surface-2" @click="choose(hit)">
+						<span class="t-body text-ink" x-text="hit.name + ' · ' + hit.code"></span>
+						<span class="t-caption text-ink-3" x-text="hit.address"></span>
+					</button>
+				</template>
+			</div>
+			<div x-show="selected" x-cloak class="mt-3 flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5">
+				<div>
+					<div class="t-body text-ink" x-text="selected ? selected.name : ''"></div>
+					<div class="t-caption text-ink-2" x-text="selected ? selected.address : ''"></div>
+				</div>
+				<button type="button" class="btn btn-ghost py-1!" @click="clear()">Lepas</button>
+			</div>
+		</div>
+
+		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+			<div>
+				<label for="customer_name" class="t-caption mb-1.5 block text-ink-2">Nama pelanggan / toko</label>
+				<input id="customer_name" name="customer_name" class="input" value={ orderCustName(order) } required></input>
+			</div>
+			<div>
+				<label for="customer_phone" class="t-caption mb-1.5 block text-ink-2">Telepon / WhatsApp</label>
+				<input id="customer_phone" name="customer_phone" class="input tabular-nums" value={ orderCustPhone(order) }></input>
+			</div>
+			<div class="sm:col-span-2">
+				<label for="customer_address" class="t-caption mb-1.5 block text-ink-2">Alamat pemasangan</label>
+				<input id="customer_address" name="customer_address" class="input" value={ orderCustAddress(order) } placeholder="Jl. Contoh No. 10 RT 01 RW 02"></input>
+			</div>
+			<div>
+				<label for="shareloc_lat" class="t-caption mb-1.5 block text-ink-2">Latitude</label>
+				<input id="shareloc_lat" name="shareloc_lat" class="input tabular-nums" value={ orderLat(order) } placeholder="-6.9147"></input>
+			</div>
+			<div>
+				<label for="shareloc_lng" class="t-caption mb-1.5 block text-ink-2">Longitude</label>
+				<input id="shareloc_lng" name="shareloc_lng" class="input tabular-nums" value={ orderLng(order) } placeholder="107.6098"></input>
+			</div>
+			<div class="sm:col-span-2">
+				<label for="shareloc_url" class="t-caption mb-1.5 block text-ink-2">Link shareloc <span class="text-ink-3">(bila ada)</span></label>
+				<input id="shareloc_url" name="shareloc_url" class="input" value={ orderShareloc(order) } placeholder="https://maps.app.goo.gl/…"></input>
+			</div>
+		</div>
+	</div>
+
+	<div class="card space-y-4 p-5 sm:p-6">
+		<h2 class="t-h2 text-ink">Paket &amp; Pembayaran</h2>
+		<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+			<div>
+				<label for="package_id" class="t-caption mb-1.5 block text-ink-2">Paket</label>
+				<select id="package_id" name="package_id" class="input">
+					<option value="0">—</option>
+					for _, pkg := range packageOptionsForOrder(packages, orderPackageID(order)) {
+						<option value={ itoa64(pkg.ID) } { selectedAttr(orderPackageID(order) == pkg.ID)... }>{ packageLabel(pkg) }</option>
+					}
+				</select>
+			</div>
+			<div>
+				<label for="payment_type" class="t-caption mb-1.5 block text-ink-2">Cara bayar</label>
+				<select id="payment_type" name="payment_type" class="input">
+					for _, option := range sales.PaymentTypes() {
+						<option value={ option } { selectedAttr(orderPaymentType(order) == option)... }>{ sales.PaymentTypeLabel(option) }</option>
+					}
+				</select>
+			</div>
+			<div>
+				<label for="total_amount" class="t-caption mb-1.5 block text-ink-2">Total tagihan (Rp)</label>
+				<input id="total_amount" name="total_amount" class="input tabular-nums" value={ orderTotalAmount(order) } placeholder="0"></input>
+			</div>
+
+			<div class="sm:col-span-3">
+				<div class="rounded-xl border border-line bg-surface-2 p-4">
+					<p class="t-caption mb-2 text-ink-2">
+						Registrasi — sebagian klien membayar biaya pendaftaran di muka, sebagian tidak.
+						Seluruh pembayaran bersifat opsional dan bisa dicatat belakangan.
+					</p>
+					<div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+						<label class="flex cursor-pointer items-center gap-2 t-body text-ink">
+							<input type="checkbox" name="with_registration" value="1" { checkedAttr(orderWithRegistration(order))... } class="size-4 rounded border-line accent-primary"></input>
+							Klien menggunakan registrasi (bayar di muka)
+						</label>
+						<div>
+							<label for="registration_fee" class="t-caption mb-1.5 block text-ink-2">Biaya registrasi (Rp)</label>
+							<input id="registration_fee" name="registration_fee" class="input tabular-nums" value={ orderRegistrationFee(order) } placeholder="0"></input>
+						</div>
+					</div>
+				</div>
+			</div>
+			<div>
+				<label for="dp_amount" class="t-caption mb-1.5 block text-ink-2">DP awal (Rp)</label>
+				<input id="dp_amount" name="dp_amount" class="input tabular-nums" value={ orderDPAmount(order) } placeholder="0"></input>
+			</div>
+		</div>
+	</div>
+
+	<div class="card space-y-4 p-5 sm:p-6">
+		<h2 class="t-h2 text-ink">Cek Coverage &amp; Catatan</h2>
+		<p class="t-caption text-ink-2">
+			Cek ketersediaan jalur lewat Google Maps (gunakan dua kolom di atas), lalu tentukan statusnya.
+		</p>
+		<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+			<div>
+				<label for="coverage_status" class="t-caption mb-1.5 block text-ink-2">Status coverage</label>
+				<select id="coverage_status" name="coverage_status" class="input">
+					<option value="covered" { selectedAttr(orderCoverage(order) == "covered")... }>Tercover</option>
+					<option value="prospect" { selectedAttr(orderCoverage(order) == "prospect")... }>Belum tercover</option>
+				</select>
+			</div>
+			<div class="sm:col-span-2">
+				<label for="coverage_note" class="t-caption mb-1.5 block text-ink-2">Catatan coverage</label>
+				<input id="coverage_note" name="coverage_note" class="input" value={ orderCoverageNote(order) } placeholder="mis. ODP terdekat 180 m dari rumah"></input>
+			</div>
+			<div>
+				<label for="technician_note" class="t-caption mb-1.5 block text-ink-2">Keterangan untuk teknisi</label>
+				<input id="technician_note" name="technician_note" class="input" value={ orderTechnicianNote(order) } placeholder="mis. tarik kabel dari ODP-03"></input>
+			</div>
+			<div>
+				<label for="notes" class="t-caption mb-1.5 block text-ink-2">Catatan internal</label>
+				<input id="notes" name="notes" class="input" value={ orderNotes(order) }></input>
+			</div>
+		</div>
+	</div>
+}
+
+// SalesOrderDetailPage is the order working screen.
+templ SalesOrderDetailPage(p Page, order sales.Order, payments []sales.Payment, packages []customers.Package, customerList []customers.Customer, canManage bool) {
+	@Layout(p, salesOrderDetailBody(p, order, payments, packages, customerList, canManage))
+}
+
+templ salesOrderDetailBody(p Page, order sales.Order, payments []sales.Payment, packages []customers.Package, customerList []customers.Customer, canManage bool) {
+	<div class="mx-auto max-w-6xl">
+		<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+			<div>
+				<div class="flex flex-wrap items-center gap-2">
+					<h1 class="t-h1 text-ink">{ order.Number }</h1>
+					@StatusBadge(sales.StatusLabel(order.Status), sales.StatusTone(order.Status))
+					@StatusBadge(sales.CoverageLabel(order.CoverageStatus), sales.CoverageTone(order.CoverageStatus))
+					@StatusBadge(orderRegistrationSummaryFor(order), orderRegistrationToneFor(order))
+					if orderRegistrationDetailFor(order) != "" {
+						<span class="t-caption text-ink-3">{ orderRegistrationDetailFor(order) }</span>
+					}
+				</div>
+				<p class="t-body mt-1 text-ink-2">
+					{ order.CustomerName } · dibuat { order.CreatedAt.In(jakarta()).Format("02 Jan 2006 15:04") } oleh { order.CreatedByName }
+					if order.WONumber != "" {
+						<span> · work order <a href={ templ.SafeURL(workOrderURL(*order.WOID)) } class="text-primary font-medium">{ order.WONumber }</a></span>
+					}
+				</p>
+			</div>
+			<a href="/sales-orders" class="btn btn-ghost">Kembali</a>
+		</div>
+
+		if order.Status == "prospek" {
+			<div class="card mb-5 flex flex-wrap items-start gap-3 border-warning/40 bg-warning/5 p-4 sm:p-5">
+				<span class="text-warning">@Icon("clock", "size-5")</span>
+				<div class="min-w-0 flex-1">
+					<p class="t-body font-medium text-ink">Order ini disimpan sebagai prospek — jaringan belum tersedia.</p>
+					<p class="t-caption mt-1 text-ink-2">
+						Bila area ini sudah tercover, cek ulang jalurnya di Google Maps lalu simpan <strong>Hasil cek = Tercover</strong>.
+						Order kembali ke antrean pemasangan dan prospeknya ditandai <em>Deal</em>, jadi tidak perlu input ulang.
+					</p>
+				</div>
+			</div>
+		}
+
+		<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+			<div class="space-y-5 lg:col-span-2">
+				<div class="card p-5 sm:p-6">
+					<div class="flex flex-wrap items-start justify-between gap-3">
+						<h2 class="t-h2 text-ink">Cek Coverage</h2>
+						<div class="flex flex-wrap items-center gap-2">
+							if orderMapsLink(order) != "" {
+								<a href={ templ.SafeURL(orderMapsLink(order)) } target="_blank" rel="noopener" class="btn btn-ghost">
+									@Icon("map-pin", "size-4")
+									Cek di Google Maps
+								</a>
+							}
+						</div>
+					</div>
+					<p class="t-caption mt-2 text-ink-2">
+						if order.CoverageCheckedAt != nil {
+							Dicek { order.CoverageCheckedAt.In(jakarta()).Format("02 Jan 2006 15:04") } oleh { order.CoverageCheckedBy }
+							if order.CoverageNote != "" {
+								<span> · { order.CoverageNote }</span>
+							}
+						} else {
+							Belum dicek. Buka lokasi di Google Maps, tentukan ketersediaan jalur, lalu simpan statusnya.
+						}
+					</p>
+
+					if canManage && (order.Status == "pending" || order.Status == "prospek") {
+						<form method="post" action={ templ.SafeURL(salesOrderURL(order.ID) + "/coverage") } class="mt-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-4">
+							@CsrfField(p)
+							<div>
+								<label for="coverage" class="t-caption mb-1.5 block text-ink-2">Hasil cek</label>
+								<select id="coverage" name="coverage" class="input">
+									<option value="covered" { selectedAttr(order.CoverageStatus == "covered")... }>Tercover</option>
+									<option value="prospect" { selectedAttr(order.CoverageStatus == "prospect")... }>Belum tercover</option>
+								</select>
+							</div>
+							<div class="sm:col-span-2">
+								<label for="coverage_note" class="t-caption mb-1.5 block text-ink-2">Catatan</label>
+								<input id="coverage_note" name="coverage_note" class="input" value={ order.CoverageNote } placeholder="mis. ODP-03 berjarak 180 m"></input>
+							</div>
+							<button type="submit" class="btn btn-primary">Simpan Cek</button>
+						</form>
+					}
+
+					if canManage && (order.Status == "pending" || order.Status == "prospek") {
+						<div class="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+							if orderCanConvert(order) {
+								<form method="post" action={ templ.SafeURL(salesOrderURL(order.ID) + "/convert") } onsubmit="return confirm('Konversi order ini menjadi Work Order?')">
+									@CsrfField(p)
+									<button type="submit" class="btn btn-primary">Konversi ke Work Order</button>
+								</form>
+							} else {
+								<span class="t-caption text-ink-3">Konversi tersedia setelah status coverage = Tercover.</span>
+							}
+							if order.Status == "pending" {
+								<form method="post" action={ templ.SafeURL(salesOrderURL(order.ID) + "/prospect") } class="flex flex-wrap items-end gap-2" onsubmit="return confirm('Tandai sebagai prospek? Order akan dikeluarkan dari antrean pemasangan.')">
+									@CsrfField(p)
+									<input name="reason" class="input py-2!" placeholder="Alasan belum tercover" value={ order.CoverageNote }></input>
+									<button type="submit" class="btn btn-ghost">Tandai Prospek</button>
+								</form>
+							}
+						</div>
+					}
+				</div>
+
+				<div class="card p-5 sm:p-6">
+					<h2 class="t-h2 text-ink">Data Pelanggan</h2>
+					<dl class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+						<div>
+							<dt class="t-caption text-ink-2">Nama</dt>
+							<dd class="t-body text-ink">
+								if order.CustomerID != nil {
+									<a href={ templ.SafeURL(orderCustomerLink(order)) } class="text-primary">{ order.CustomerName } ({ order.CustomerCode })</a>
+								} else {
+									{ order.CustomerName } <span class="t-caption text-ink-3">(dibuat saat konversi)</span>
+								}
+							</dd>
+						</div>
+						<div>
+							<dt class="t-caption text-ink-2">Telepon</dt>
+							<dd class="t-body tabular-nums text-ink">{ emptyDash(order.CustomerPhone) }</dd>
+						</div>
+						<div class="sm:col-span-2">
+							<dt class="t-caption text-ink-2">Alamat</dt>
+							<dd class="t-body text-ink">{ emptyDash(order.CustomerAddress) }</dd>
+						</div>
+						<div>
+							<dt class="t-caption text-ink-2">Paket</dt>
+							<dd class="t-body text-ink">{ emptyDash(order.PackageName) }</dd>
+						</div>
+						<div>
+							<dt class="t-caption text-ink-2">Keterangan teknisi</dt>
+							<dd class="t-body text-ink">{ emptyDash(order.TechnicianNote) }</dd>
+						</div>
+						if order.Notes != "" {
+							<div class="sm:col-span-2">
+								<dt class="t-caption text-ink-2">Catatan internal</dt>
+								<dd class="t-body text-ink">{ order.Notes }</dd>
+							</div>
+						}
+					</dl>
+				</div>
+
+				if canManage && order.Status == "pending" {
+					<form method="post" action={ templ.SafeURL(salesOrderURL(order.ID)) } class="space-y-5">
+						@CsrfField(p)
+						@SalesOrderFields(&order, packages, customerList)
+						<div class="flex flex-wrap items-center justify-end gap-2">
+							<button type="submit" class="btn btn-primary">Simpan Perubahan</button>
+						</div>
+					</form>
+				}
+			</div>
+
+			<div class="space-y-5">
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Pembayaran <span class="t-caption font-normal text-ink-3">(opsional)</span></h2>
+					<div class="mt-3 flex items-end justify-between gap-3">
+						<div>
+							<div class="t-caption text-ink-2">Sudah dibayar</div>
+							<div class="t-display text-[24px]! tabular-nums text-ink">{ rupiah(order.PaidAmount) }</div>
+						</div>
+						<div class="text-right">
+							<div class="t-caption text-ink-2">Total</div>
+							<div class="t-body font-semibold tabular-nums text-ink">{ rupiah(order.TotalAmount) }</div>
+						</div>
+					</div>
+					<div class="mt-3 h-2 w-full overflow-hidden rounded-full bg-ink-3/15">
+						<div class="h-full rounded-full bg-success" style={ orderPaymentProgress(order) }></div>
+					</div>
+					<p class="t-caption mt-2 text-ink-3">
+						Sisa { rupiah(orderRemaining(order)) } · { sales.PaymentTypeLabel(order.PaymentType) }
+						if order.DPAmount > 0 {
+							<span> · DP awal { rupiah(order.DPAmount) }</span>
+						}
+					</p>
+
+					if len(payments) > 0 {
+						<div class="mt-4 divide-y divide-line border-t border-line">
+							for _, pay := range payments {
+								<div class="flex flex-wrap items-center justify-between gap-2 py-2.5">
+									<div class="min-w-0">
+										<div class="t-body text-ink">{ sales.PaymentKindLabel(pay.Kind) } · { rupiah(pay.Amount) }</div>
+										<div class="t-caption text-ink-3">
+											{ pay.PaidAt.Format("02 Jan 2006") } · { sales.MethodLabel(pay.Method) } · { pay.RecordedBy }
+										</div>
+										if pay.Note != "" {
+											<div class="t-caption text-ink-2">{ pay.Note }</div>
+										}
+									</div>
+									<div class="flex items-center gap-2">
+										if pay.ProofID != nil {
+											<a href={ templ.SafeURL("/files/" + itoa64(*pay.ProofID)) } target="_blank" rel="noopener" class="btn btn-ghost py-1!">Bukti</a>
+										}
+										if canManage {
+											<form method="post" action={ templ.SafeURL("/sales-orders/" + itoa64(order.ID) + "/payments/" + itoa64(pay.ID) + "/delete") } onsubmit="return confirm('Hapus catatan pembayaran ini?')">
+												@CsrfField(p)
+												<button type="submit" class="btn btn-ghost py-1! text-danger">Hapus</button>
+											</form>
+										}
+									</div>
+								</div>
+							}
+						</div>
+					}
+
+					if canManage && order.Status != "cancelled" {
+						<form method="post" action={ templ.SafeURL(salesOrderURL(order.ID) + "/payments") } enctype="multipart/form-data" class="mt-4 space-y-3 border-t border-line pt-4">
+							@CsrfField(p)
+							<div class="grid grid-cols-2 gap-3">
+								<div>
+									<label for="kind" class="t-caption mb-1.5 block text-ink-2">Jenis</label>
+									<select id="kind" name="kind" class="input">
+										for _, kind := range sales.PaymentKinds() {
+											<option value={ kind }>{ sales.PaymentKindLabel(kind) }</option>
+										}
+									</select>
+								</div>
+								<div>
+									<label for="amount" class="t-caption mb-1.5 block text-ink-2">Nominal (Rp)</label>
+									<input id="amount" name="amount" class="input tabular-nums" required></input>
+								</div>
+								<div>
+									<label for="paid_at" class="t-caption mb-1.5 block text-ink-2">Tanggal</label>
+									<input id="paid_at" name="paid_at" type="date" class="input tabular-nums" value={ todayISO() }></input>
+								</div>
+								<div>
+									<label for="method" class="t-caption mb-1.5 block text-ink-2">Metode</label>
+									<select id="method" name="method" class="input">
+										<option value="transfer">Transfer</option>
+										<option value="cash">Tunai</option>
+										<option value="other">Lainnya</option>
+									</select>
+								</div>
+							</div>
+							<div>
+								<label for="so_proof" class="t-caption mb-1.5 block text-ink-2">Bukti transfer (opsional)</label>
+								<input id="so_proof" name="attachment" type="file" class="input py-2!" accept="image/*,application/pdf"></input>
+							</div>
+							<input name="note" class="input" placeholder="Catatan (opsional)"></input>
+							<button type="submit" class="btn btn-primary w-full">Catat Pembayaran</button>
+						</form>
+					}
+				</div>
+
+				if canManage && (order.Status == "pending" || order.Status == "prospek") {
+					<form method="post" action={ templ.SafeURL(salesOrderURL(order.ID) + "/cancel") } class="card space-y-3 p-5" onsubmit="return confirm('Batalkan sales order ini?')">
+						@CsrfField(p)
+						<h2 class="t-h2 text-ink">Batalkan Order</h2>
+						<input name="reason" class="input" placeholder="Alasan pembatalan" required></input>
+						<button type="submit" class="btn btn-ghost text-danger">Batalkan</button>
+					</form>
+				}
+			</div>
+		</div>
+	</div>
+}

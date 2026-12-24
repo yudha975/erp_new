@@ -1,0 +1,214 @@
+package views
+
+// ReportsPage is the reporting overview: the figures an operator asks for at the end
+// of a month, each taken from the module that owns it.
+templ ReportsPage(p Page, data ReportsData) {
+	@Layout(p, reportsBody(p, data))
+}
+
+templ reportsBody(p Page, data ReportsData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Laporan</h1>
+				<p class="t-body mt-1 text-ink-2">
+					Ringkasan operasional: corong penjualan, kinerja tiket, kasbon berjalan, dan persediaan.
+				</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				<button type="button" class="btn btn-ghost no-print" onclick="window.print()">@Icon("receipt", "size-4") Cetak</button>
+				<a href="/reports/tickets.csv" class="btn btn-ghost">@Icon("download", "size-4") Tiket (CSV)</a>
+				<a href="/reports/sales-orders.csv" class="btn btn-ghost">@Icon("download", "size-4") Sales Order (CSV)</a>
+			</div>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+			@recapStat("Konversi SO → WO", data.Conversion, "primary")
+			@recapStat("Tiket Terbuka", itoa(data.TicketTotals.Open), toneIf(data.TicketTotals.Open > 0, "warning", "success"))
+			@recapStat("Tiket Dikerjakan", itoa(data.TicketTotals.InProgress), "primary")
+			@recapStat("Tiket Selesai", itoa(data.TicketTotals.Done), "success")
+		</div>
+
+		<div class="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+			<div class="card overflow-hidden">
+				@reportPanelHeader("Corong Sales Order → Work Order",
+					"Konversi dihitung dari order yang punya work order.",
+					"/reports/funnel.csv", "corong SO → WO")
+				<table class="w-full border-collapse">
+					<tbody>
+						for _, row := range data.Funnel {
+							<tr class="table-row">
+								<td class="table-td text-ink">{ row.Label }</td>
+								<td class="table-td tabular-nums text-ink">{ row.Value }</td>
+								<td class="table-td t-caption text-ink-3">{ row.Note }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+
+			<div class="card overflow-hidden">
+				@reportPanelHeader("Kinerja Tiket per Teknisi",
+					"Rata-rata dihitung dari klaim sampai selesai.",
+					"/reports/technicians.csv", "kinerja tiket per teknisi")
+				if len(data.Technicians) == 0 {
+					@EmptyState("ticket", "Belum ada tiket", "Kinerja teknisi muncul setelah ada tiket yang diklaim.")
+				} else {
+					<table class="w-full min-w-[520px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Teknisi</th>
+								<th class="table-th text-right">Ditugaskan</th>
+								<th class="table-th text-right">Selesai</th>
+								<th class="table-th text-right">Rata-rata</th>
+								<th class="table-th text-right">Penyelesaian</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, tech := range data.Technicians {
+								<tr class="table-row">
+									<td class="table-td text-ink">{ tech.Name }</td>
+									<td class="table-td text-right tabular-nums text-ink-2">{ itoa(tech.Assigned) }</td>
+									<td class="table-td text-right tabular-nums text-ink-2">{ itoa(tech.Done) }</td>
+									<td class="table-td text-right tabular-nums text-ink-2">{ tech.AvgHours }</td>
+									<td class="table-td text-right tabular-nums text-ink">{ tech.Completion }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				}
+			</div>
+		</div>
+
+		<div class="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
+			<div class="card overflow-hidden lg:col-span-2">
+				<div class="flex flex-wrap items-center justify-between gap-2 border-b border-line p-5">
+					<h2 class="t-h2 text-ink">Kasbon Berjalan</h2>
+					<div class="flex items-center gap-3">
+						<span class="t-body text-ink">Sisa total: <span class="font-semibold tabular-nums">{ data.KasbonTotal }</span></span>
+						@reportExport("/reports/kasbon.csv", "kasbon berjalan")
+					</div>
+				</div>
+				if len(data.Kasbon) == 0 {
+					<p class="t-body p-5 text-ink-2">Tidak ada kasbon aktif.</p>
+				} else {
+					<table class="w-full border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Karyawan</th>
+								<th class="table-th text-right">Sisa</th>
+								<th class="table-th text-right">Angsuran</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, row := range data.Kasbon {
+								<tr class="table-row">
+									<td class="table-td text-ink">{ row.Employee }</td>
+									<td class="table-td text-right tabular-nums text-ink">{ row.Outstanding }</td>
+									<td class="table-td text-right tabular-nums text-ink-2">{ row.Installments }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				}
+			</div>
+
+			<div class="space-y-5">
+				<div class="card p-5">
+					<div class="flex items-start justify-between gap-2">
+						<h2 class="t-h2 text-ink">Persediaan</h2>
+						@reportExport("/reports/inventory.csv", "nilai persediaan")
+					</div>
+					<div class="mt-3 space-y-2">
+						for _, row := range data.Inventory {
+							<div class="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 p-3">
+								<div class="min-w-0">
+									<div class="t-body text-ink">{ row.Label }</div>
+									<div class="t-caption text-ink-3">{ row.Note }</div>
+								</div>
+								<span class="t-body tabular-nums text-ink">{ row.Value }</span>
+							</div>
+						}
+					</div>
+				</div>
+
+				<div class="card p-5">
+					<div class="flex items-start justify-between gap-2">
+						<h2 class="t-h2 text-ink">Pelanggan per Paket</h2>
+						@reportExport("/reports/packages.csv", "pelanggan per paket")
+					</div>
+					<div class="mt-3 space-y-2">
+						for _, row := range data.Packages {
+							<div class="flex items-center justify-between gap-3">
+								<span class="t-body text-ink-2">{ row.Label }</span>
+								<span class="t-body tabular-nums text-ink">{ row.Value }</span>
+							</div>
+						}
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="mt-5 card overflow-hidden">
+			@reportPanelHeader("Payroll per Periode",
+				"Hasil perhitungan gaji tiap periode dan seberapa banyak yang sudah dibayarkan.",
+				"/reports/payroll.csv", "payroll per periode")
+			if len(data.Payroll) == 0 {
+				@EmptyState("receipt", "Belum ada payroll", "Jalankan perhitungan gaji di halaman Payroll untuk melihat rekap di sini.")
+			} else {
+				<table class="w-full min-w-[720px] border-collapse">
+					<thead>
+						<tr>
+							<th class="table-th">Periode</th>
+							<th class="table-th text-right">Karyawan</th>
+							<th class="table-th text-right">Bruto</th>
+							<th class="table-th text-right">Potongan</th>
+							<th class="table-th text-right">Take Home Pay</th>
+							<th class="table-th">Status</th>
+							<th class="table-th">Pembayaran</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, run := range data.Payroll {
+							<tr class="table-row">
+								<td class="table-td text-ink">{ run.Period }</td>
+								<td class="table-td text-right tabular-nums text-ink-2">{ run.Employees }</td>
+								<td class="table-td text-right tabular-nums text-ink-2">{ run.Gross }</td>
+								<td class="table-td text-right tabular-nums text-ink-2">{ run.Deductions }</td>
+								<td class="table-td text-right tabular-nums text-ink">{ run.Net }</td>
+								<td class="table-td text-ink-2">{ run.Status }</td>
+								<td class="table-td">
+									@StatusBadge(run.Paid, run.Tone)
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+		</div>
+	</div>
+}
+
+// reportPanelHeader is the shared card header for a report panel. A panel that can be
+// exported passes its CSV path; an empty path hides the download control.
+templ reportPanelHeader(title, caption, exportHref, exportLabel string) {
+	<div class="flex flex-wrap items-start justify-between gap-2 border-b border-line p-5">
+		<div>
+			<h2 class="t-h2 text-ink">{ title }</h2>
+			if caption != "" {
+				<p class="t-caption mt-1 text-ink-2">{ caption }</p>
+			}
+		</div>
+		if exportHref != "" {
+			@reportExport(exportHref, exportLabel)
+		}
+	</div>
+}
+
+// reportExport is the small "download this panel as CSV" control.
+templ reportExport(href, label string) {
+	<a href={ templ.URL(href) } class="btn btn-ghost btn-sm no-print"
+		aria-label={ "Unduh " + label + " (CSV)" } title={ "Unduh " + label + " (CSV)" }>
+		@Icon("download", "size-4")
+	</a>
+}

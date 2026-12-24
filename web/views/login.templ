@@ -1,0 +1,171 @@
+package views
+
+// LoginPage is the unauthenticated entry screen: brand panel + credential form.
+templ LoginPage(p Page, username string, errMsg string, notice string) {
+	<!DOCTYPE html>
+	<html lang="id" class="h-full">
+		<head>
+			@Head("Masuk")
+		</head>
+		<body class="min-h-full bg-app font-sans text-ink antialiased">
+			<div class="flex min-h-screen" x-data="loginForm">
+				<!-- Brand panel -->
+				<div class="relative hidden w-[52%] flex-col justify-between overflow-hidden bg-sidebar p-10 lg:flex xl:p-14">
+					<div class="pointer-events-none absolute -left-24 -top-24 size-96 rounded-full bg-primary/25 blur-3xl"></div>
+					<div class="pointer-events-none absolute -bottom-32 -right-16 size-[28rem] rounded-full bg-accent-mid/20 blur-3xl"></div>
+
+					<div class="relative">
+						<div class="flex items-center gap-3">
+							<div class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-primary to-accent-mid text-base font-bold text-white">Ax</div>
+							<div>
+								<div class="text-base font-semibold text-white">AXERP</div>
+								<div class="t-caption text-sidebar-ink">ISP Management Platform</div>
+							</div>
+						</div>
+
+						<h1 class="mt-14 max-w-md text-[34px] font-bold leading-[1.2] tracking-tight text-white">
+							Satu platform untuk operasional ISP Anda.
+						</h1>
+						<p class="t-body-lg mt-4 max-w-md text-sidebar-ink">
+							HRIS, ticketing pelanggan, sales &amp; work order, inventaris, dan keuangan — terpusat dan real-time.
+						</p>
+
+						<ul class="mt-10 space-y-5">
+							@loginFeature("shield", "Keamanan berlapis", "RBAC dinamis per halaman dengan jejak audit untuk setiap perubahan kritis.")
+							@loginFeature("message-circle", "Notifikasi WhatsApp", "Tiket baru langsung diteruskan ke grup teknisi melalui Evolution API.")
+							@loginFeature("chart-bar", "Keputusan berbasis data", "Arus kas, absensi, dan performa teknisi dalam satu dashboard.")
+						</ul>
+					</div>
+
+					<div class="t-caption relative text-sidebar-ink/70">© 2026 AXERP · HRIS · Ticketing · Keuangan · Inventaris</div>
+				</div>
+
+				<!-- Form panel -->
+				<div class="flex flex-1 items-center justify-center p-6 sm:p-10">
+					<div class="w-full max-w-[404px]">
+						<div class="mb-8 flex items-center gap-3 lg:hidden">
+							<div class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-primary to-accent-mid text-base font-bold text-white">Ax</div>
+							<div>
+								<div class="text-base font-semibold text-ink">AXERP</div>
+								<div class="t-caption text-ink-2">ISP Management Platform</div>
+							</div>
+						</div>
+
+						<h1 class="t-h1 text-ink">Masuk ke akun Anda</h1>
+						<p class="t-body mt-1.5 text-ink-2">Gunakan kredensial perusahaan untuk melanjutkan.</p>
+
+						if notice != "" {
+							<div class="mt-5 flex items-start gap-2.5 rounded-xl border border-success/25 bg-success/10 p-3.5">
+								<span class="mt-0.5 shrink-0 text-success">@Icon("check-circle", "size-4.5")</span>
+								<p class="t-body text-ink">{ notice }</p>
+							</div>
+						}
+
+						if p.FlashMsg != "" {
+							<div class={ "mt-5 flex items-start gap-2.5 rounded-xl border p-3.5 " + flashClass(p.FlashKind) }>
+								<span class={ "mt-0.5 shrink-0 text-" + p.FlashKind }>@Icon(flashIcon(p.FlashKind), "size-4.5")</span>
+								<p class="t-body text-ink">{ p.FlashMsg }</p>
+							</div>
+						}
+
+						if errMsg != "" {
+							<div class="mt-5 flex items-start gap-2.5 rounded-xl border border-danger/25 bg-danger/10 p-3.5">
+								<span class="mt-0.5 shrink-0 text-danger">@Icon("alert-triangle", "size-4.5")</span>
+								<p class="t-body text-ink">{ errMsg }</p>
+							</div>
+						}
+
+						<form method="post" action="/login" @submit="submit()" class="mt-6 space-y-4">
+							@CsrfField(p)
+							<div>
+								<label for="username" class="t-caption mb-1.5 block text-ink-2">Username</label>
+								<input id="username" name="username" type="text" class="input" placeholder="mis. owner" autocomplete="username" x-model="username" value={ username } required></input>
+							</div>
+
+							<div>
+								<label for="password" class="t-caption mb-1.5 block text-ink-2">Password</label>
+								<div class="relative">
+									<input id="password" name="password" :type="showPassword ? 'text' : 'password'" class="input pr-11" placeholder="••••••••" autocomplete="current-password" x-model="password" required></input>
+									<button type="button" class="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 transition-colors hover:text-ink" @click="showPassword = !showPassword" aria-label="Tampilkan password">
+										<span x-show="!showPassword">
+											@Icon("eye", "size-4.5")
+										</span>
+										<span x-show="showPassword" x-cloak>
+											@Icon("eye-off", "size-4.5")
+										</span>
+									</button>
+								</div>
+							</div>
+
+							<div class="flex items-center justify-between">
+								<label class="flex cursor-pointer items-center gap-2 t-body text-ink-2">
+									<input type="checkbox" name="remember" value="1" class="size-4 rounded border-line accent-primary"></input>
+									Ingat saya
+								</label>
+								<a href="/forgot-password" class="t-body font-medium text-primary transition-colors hover:text-primary-hover">Lupa password?</a>
+							</div>
+
+							<button type="submit" class="btn btn-primary w-full py-2.5" :class="submitting ? 'pointer-events-none opacity-70' : ''">
+								<span x-show="!submitting">Masuk</span>
+								<span x-show="submitting" x-cloak>Memproses…</span>
+							</button>
+						</form>
+
+						<div class="mt-6 rounded-xl border border-line bg-surface-2 p-4">
+							<div class="t-caption mb-2.5 text-ink-2">Akun hasil seed — klik untuk mengisi otomatis</div>
+							<div class="grid grid-cols-2 gap-2">
+								@demoAccount("Owner / Superadmin", "owner", "admin123")
+								@demoAccount("HR Admin", "hr", "hr123")
+								@demoAccount("Admin / CS", "cs", "cs123")
+								@demoAccount("Teknisi", "teknisi", "tek123")
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+			<script type="module" src="/static/assets/app.js"></script>
+		</body>
+	</html>
+}
+
+templ loginFeature(icon string, title string, desc string) {
+	<li class="flex items-start gap-3.5">
+		<span class="grid size-9 shrink-0 place-items-center rounded-[10px] bg-white/10 text-accent-light">
+			@Icon(icon, "size-5")
+		</span>
+		<span class="min-w-0">
+			<span class="t-body-lg block font-medium text-white">{ title }</span>
+			<span class="t-body block max-w-sm text-sidebar-ink">{ desc }</span>
+		</span>
+	</li>
+}
+
+templ demoAccount(label string, user string, pass string) {
+	<button type="button" class="flex flex-col items-start rounded-lg border border-line bg-surface px-3 py-2 text-left transition-colors hover:border-primary/50 hover:bg-primary/5" @click={ "fill('" + user + "', '" + pass + "')" }>
+		<span class="text-[13px] font-medium text-ink">{ label }</span>
+		<span class="t-caption text-ink-3">{ user } / { pass }</span>
+	</button>
+}
+
+// ForgotPasswordPage is a placeholder until the reset flow lands (needs WA/email).
+templ ForgotPasswordPage(p Page) {
+	<!DOCTYPE html>
+	<html lang="id" class="h-full">
+		<head>
+			@Head("Lupa Password")
+		</head>
+		<body class="flex min-h-screen items-center justify-center bg-app p-6 font-sans text-ink antialiased">
+			<div class="card w-full max-w-md p-8 text-center">
+				<span class="mx-auto grid size-12 place-items-center rounded-2xl bg-primary/10 text-primary">
+					@Icon("shield", "size-6")
+				</span>
+				<h1 class="t-h1 mt-4 text-ink">Lupa password?</h1>
+				<p class="t-body mt-2 text-ink-2">
+					Reset mandiri belum tersedia. Hubungi administrator (Owner/HR) untuk mereset password Anda —
+					administrator dapat membuat password sementara dari halaman Pengguna.
+				</p>
+				<a href="/login" class="btn btn-primary mt-6 w-full">Kembali ke halaman masuk</a>
+			</div>
+		</body>
+	</html>
+}

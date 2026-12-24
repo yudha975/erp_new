@@ -1,0 +1,559 @@
+package views
+
+import "axerp/internal/modules/sales"
+
+// WorkOrdersPage is the installation queue.
+templ WorkOrdersPage(p Page, data WorkOrdersData) {
+	@Layout(p, workOrdersBody(p, data))
+}
+
+templ workOrdersBody(p Page, data WorkOrdersData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Work Order</h1>
+				<p class="t-body mt-1 text-ink-2">
+					Penugasan pemasangan: material, data NOC, lalu aktivasi pelanggan.
+				</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				<a href="/sales-orders" class="btn btn-ghost">
+					@Icon("cart", "size-4")
+					Sales Order
+				</a>
+				<a href="/inventory" class="btn btn-ghost">
+					@Icon("box", "size-4")
+					Inventaris
+				</a>
+			</div>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+			@recapStat("Pending", itoa(data.Stats.Pending), "warning")
+			@recapStat("Dikerjakan", itoa(data.Stats.Aktif), "primary")
+			@recapStat("Selesai", itoa(data.Stats.Done), "success")
+			@recapStat("Tanpa Teknisi", itoa(data.Stats.Unassigned), "danger")
+		</div>
+
+		<div class="card mt-5 overflow-hidden">
+			<form method="get" action="/work-orders" class="no-print flex flex-wrap items-end gap-3 border-b border-line p-5">
+				<div class="min-w-[240px] flex-1">
+					<label for="q" class="t-caption mb-1.5 block text-ink-2">Cari</label>
+					<div class="relative">
+						<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3">
+							@Icon("search", "size-4")
+						</span>
+						<input id="q" name="q" value={ data.Filter.Search } class="input pl-9" placeholder="No. WO, nama pelanggan, kode, telepon…"></input>
+					</div>
+				</div>
+				<div class="w-44">
+					<label for="status" class="t-caption mb-1.5 block text-ink-2">Status</label>
+					<select id="status" name="status" class="input">
+						<option value="" { selectedAttr(data.Filter.Status == "")... }>Semua</option>
+						for _, option := range []string{"pending", "aktif", "done", "cancelled"} {
+							<option value={ option } { selectedAttr(data.Filter.Status == option)... }>{ sales.WOStatusLabel(option) }</option>
+						}
+					</select>
+				</div>
+				<label class="flex cursor-pointer items-center gap-2 t-body text-ink">
+					<input type="checkbox" name="mine" value="1" { checkedAttr(data.MineOnly)... } class="size-4 rounded border-line accent-primary"></input>
+					Hanya tugas saya
+				</label>
+				if data.FieldOnly && !data.MineOnly {
+					<input type="hidden" name="scope" value="all"></input>
+				}
+				<button type="submit" class="btn btn-primary">
+					@Icon("filter", "size-4")
+					Terapkan
+				</button>
+				<a href="/work-orders" class="btn btn-ghost">Reset</a>
+			</form>
+
+			if len(data.Orders) == 0 {
+				@EmptyState("clipboard-list", "Belum ada work order", "Work order dibuat dari sales order yang sudah tercover.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[1040px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">No. WO</th>
+								<th class="table-th">Pelanggan</th>
+								<th class="table-th">Paket</th>
+								<th class="table-th">Tipe</th>
+								<th class="table-th">Jadwal</th>
+								<th class="table-th">Teknisi</th>
+								<th class="table-th">Status</th>
+								<th class="table-th aksi-col text-right">Aksi</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, wo := range data.Orders {
+								<tr class="table-row">
+									<td class="table-td font-medium text-ink">
+										{ wo.Number }
+										if wo.SONumber != "" {
+											<div class="t-caption text-ink-3">dari { wo.SONumber }</div>
+										}
+									</td>
+									<td class="table-td">
+										<a href={ templ.SafeURL("/customers/" + itoa64(wo.CustomerID)) } class="text-primary">{ wo.CustomerName }</a>
+										<div class="t-caption text-ink-3">{ wo.CustomerCode } · { emptyDash(wo.CustomerPhone) }</div>
+									</td>
+									<td class="table-td text-ink-2">{ emptyDash(wo.PackageName) }</td>
+									<td class="table-td text-ink-2">{ sales.WOTypeLabel(wo.Type) }</td>
+									<td class="table-td whitespace-nowrap tabular-nums text-ink-2">
+										if wo.ScheduledAt != nil {
+											{ wo.ScheduledAt.In(jakarta()).Format("02 Jan 15:04") }
+										} else {
+											<span class="t-caption text-ink-3">belum dijadwalkan</span>
+										}
+									</td>
+									<td class="table-td text-ink-2">{ woTechnicians(wo) }</td>
+									<td class="table-td">@StatusBadge(sales.WOStatusLabel(wo.Status), sales.WOStatusTone(wo.Status))</td>
+									<td class="table-td text-right">
+										<a href={ templ.SafeURL(workOrderURL(wo.ID)) } class="btn btn-ghost py-1.5!">Buka</a>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+					@Pager(data.Pager, "/work-orders", data.Query)
+			}
+		</div>
+	</div>
+}
+
+// WorkOrderDetailPage is the installation working screen: schedule, technicians,
+// materials, NOC data and activation.
+templ WorkOrderDetailPage(p Page, data WorkOrderDetailData) {
+	@Layout(p, workOrderDetailBody(p, data))
+}
+
+templ workOrderDetailBody(p Page, data WorkOrderDetailData) {
+	<div class="mx-auto max-w-6xl">
+		<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+			<div>
+				<div class="flex flex-wrap items-center gap-2">
+					<h1 class="t-h1 text-ink">{ data.Order.Number }</h1>
+					@StatusBadge(sales.WOStatusLabel(data.Order.Status), sales.WOStatusTone(data.Order.Status))
+					@StatusBadge(sales.WOTypeLabel(data.Order.Type), "neutral")
+				</div>
+				<p class="t-body mt-1 text-ink-2">
+					{ data.Order.CustomerName } ({ data.Order.CustomerCode }) · { emptyDash(data.Order.PackageName) }
+					if data.Order.SONumber != "" {
+						<span> · dari sales order { data.Order.SONumber }</span>
+					}
+				</p>
+			</div>
+			<a href="/work-orders" class="btn btn-ghost">Kembali</a>
+		</div>
+
+		<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+			<div class="space-y-5 lg:col-span-2">
+				<div class="card p-5 sm:p-6">
+					<div class="flex flex-wrap items-start justify-between gap-3">
+						<h2 class="t-h2 text-ink">Lokasi Pemasangan</h2>
+						if woMapsLink(data.Order) != "" {
+							<a href={ templ.SafeURL(woMapsLink(data.Order)) } target="_blank" rel="noopener" class="btn btn-ghost">
+								@Icon("map-pin", "size-4")
+								Buka di Google Maps
+							</a>
+						}
+					</div>
+					<dl class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+						<div class="sm:col-span-2">
+							<dt class="t-caption text-ink-2">Alamat</dt>
+							<dd class="t-body text-ink">{ emptyDash(data.Order.CustomerAddr) }</dd>
+						</div>
+						<div>
+							<dt class="t-caption text-ink-2">Telepon</dt>
+							<dd class="t-body tabular-nums text-ink">{ emptyDash(data.Order.CustomerPhone) }</dd>
+						</div>
+						<div>
+							<dt class="t-caption text-ink-2">Pelanggan</dt>
+							<dd class="t-body text-ink">
+								<a href={ templ.SafeURL("/customers/" + itoa64(data.Order.CustomerID)) } class="text-primary">{ data.Order.CustomerName }</a>
+							</dd>
+						</div>
+						if data.Order.InstallNotes != "" {
+							<div class="sm:col-span-2">
+								<dt class="t-caption text-ink-2">Catatan lapangan terakhir</dt>
+								<dd class="t-body whitespace-pre-line text-ink">{ data.Order.InstallNotes }</dd>
+							</div>
+						}
+					</dl>
+				</div>
+
+				<div class="card p-5 sm:p-6">
+					<h2 class="t-h2 text-ink">Material Terpakai</h2>
+					<p class="t-caption mt-1 text-ink-2">
+						Mencatat material langsung mengurangi stok (mutasi keluar) pada transaksi yang sama.
+					</p>
+
+					if len(data.Order.Items) == 0 {
+						<p class="t-body mt-3 text-ink-2">Belum ada material yang dicatat.</p>
+					} else {
+						<div class="mt-4 overflow-hidden rounded-xl border border-line">
+							<table class="w-full border-collapse">
+								<thead>
+									<tr>
+										<th class="table-th">Barang</th>
+										<th class="table-th">Jumlah</th>
+										<th class="table-th">Dicatat oleh</th>
+										<th class="table-th aksi-col text-right">Aksi</th>
+									</tr>
+								</thead>
+								<tbody>
+									for _, item := range data.Order.Items {
+										<tr class="table-row">
+											<td class="table-td">
+												<div class="text-ink">{ item.ItemName }</div>
+												<div class="t-caption text-ink-3">{ item.SKU }{ noteSuffix(item.Note) }</div>
+											</td>
+											<td class="table-td tabular-nums text-ink">{ QtyLabel(item.Qty, item.UnitName) }</td>
+											<td class="table-td text-ink-3">{ item.AddedBy }</td>
+											<td class="table-td text-right">
+												if data.CanMaterial && data.Order.Status != "done" {
+													<form method="post" action={ templ.SafeURL(workOrderURL(data.Order.ID) + "/materials/" + itoa64(item.ID) + "/delete") } onsubmit="return confirm('Batalkan pemakaian material ini? Stok akan dikembalikan.')">
+														@CsrfField(p)
+														<button type="submit" class="btn btn-ghost py-1! text-danger">Batalkan</button>
+													</form>
+												}
+											</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					}
+
+					if data.CanMaterial && data.Order.Status != "done" && data.Order.Status != "cancelled" {
+						<form method="post" action={ templ.SafeURL(workOrderURL(data.Order.ID) + "/materials") } class="mt-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-4">
+							@CsrfField(p)
+							<div class="sm:col-span-2">
+								<label for="item_id" class="t-caption mb-1.5 block text-ink-2">Barang</label>
+								<select id="item_id" name="item_id" class="input">
+									<option value="">— pilih barang —</option>
+									for _, item := range data.Items {
+										<option value={ itoa64(item.ID) }>{ item.Name } · stok { QtyLabel(item.StockQty, item.UnitName) }</option>
+									}
+								</select>
+							</div>
+							<div>
+								<label for="qty" class="t-caption mb-1.5 block text-ink-2">Jumlah</label>
+								<input id="qty" name="qty" class="input tabular-nums" placeholder="0" required></input>
+							</div>
+							<button type="submit" class="btn btn-primary">Tambah Material</button>
+						</form>
+					}
+				</div>
+
+				<div class="card p-5 sm:p-6">
+					<h2 class="t-h2 text-ink">Catatan Lapangan</h2>
+					<form method="post" action={ templ.SafeURL(workOrderURL(data.Order.ID) + "/notes") } enctype="multipart/form-data" class="mt-3 space-y-3">
+						@CsrfField(p)
+						<textarea name="install_notes" rows="3" class="input" placeholder="mis. kabel ditarik 120 m dari ODP-03, sinyal -21 dBm" { disabledAttr(!data.CanNotes)... }></textarea>
+						<input name="attachment" type="file" class="input py-2!" accept="image/*" { disabledAttr(!data.CanNotes)... }></input>
+						if data.CanNotes {
+							<button type="submit" class="btn btn-ghost">Simpan Catatan</button>
+						}
+					</form>
+				</div>
+				if data.SOOrder != nil {
+					<div class="card p-5 sm:p-6">
+						<div class="flex flex-wrap items-start justify-between gap-3">
+							<h2 class="t-h2 text-ink">Pembayaran Instalasi</h2>
+							@StatusBadge(orderRegistrationSummary(data.SOOrder), orderRegistrationTone(data.SOOrder))
+						</div>
+						<p class="t-caption mt-1 text-ink-2">
+							Dari sales order 
+							<a href={ templ.SafeURL("/sales-orders/" + itoa64(data.SOOrder.ID)) } class="text-primary">{ data.SOOrder.Number }</a>.
+							Registrasi dan DP biasanya dibayar setelah pemasangan selesai; mencatatnya di sini langsung menambah kas operasional.
+						</p>
+
+						<div class="mt-4 grid grid-cols-3 gap-3">
+							<div class="rounded-xl border border-line bg-surface-2 p-3">
+								<div class="t-caption text-ink-2">Total tagihan</div>
+								<div class="t-body tabular-nums text-ink">{ rupiah(data.SOOrder.TotalAmount) }</div>
+							</div>
+							<div class="rounded-xl border border-line bg-surface-2 p-3">
+								<div class="t-caption text-ink-2">Sudah dibayar</div>
+								<div class="t-body tabular-nums text-success">{ rupiah(data.SOOrder.PaidAmount) }</div>
+							</div>
+							<div class="rounded-xl border border-line bg-surface-2 p-3">
+								<div class="t-caption text-ink-2">Sisa</div>
+								<div class="t-body tabular-nums text-ink">{ rupiah(orderRemaining(*data.SOOrder)) }</div>
+							</div>
+						</div>
+
+						if data.SOOrder.WithRegistration && orderRegistrationState(data.SOOrder) != sales.RegistrationPaid {
+							<p class="t-caption mt-3 rounded-lg bg-warning/10 p-2 text-warning">
+								Biaya registrasi { rupiah(data.SOOrder.RegistrationFee) } belum dibayar. Pilih jenis <strong>Registrasi</strong> di bawah untuk menandainya lunas.
+							</p>
+						}
+
+						if data.CanPay {
+							<form method="post" action={ templ.SafeURL("/sales-orders/" + itoa64(data.SOOrder.ID) + "/payments") } enctype="multipart/form-data" class="mt-4 space-y-3 border-t border-line pt-4">
+								@CsrfField(p)
+								<input type="hidden" name="redirect" value={ workOrderURL(data.Order.ID) }></input>
+								<div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
+									<div>
+										<label for="wo_pay_kind" class="t-caption mb-1.5 block text-ink-2">Jenis</label>
+										<select id="wo_pay_kind" name="kind" class="input">
+											for _, kind := range sales.PaymentKinds() {
+												<option value={ kind } { selectedAttr(kind == "registration")... }>{ sales.PaymentKindLabel(kind) }</option>
+											}
+										</select>
+									</div>
+									<div>
+										<label for="wo_pay_amount" class="t-caption mb-1.5 block text-ink-2">Nominal (Rp)</label>
+										<input id="wo_pay_amount" name="amount" class="input tabular-nums" value={ orderRegistrationFee(data.SOOrder) } required></input>
+									</div>
+									<div>
+										<label for="wo_pay_date" class="t-caption mb-1.5 block text-ink-2">Tanggal</label>
+										<input id="wo_pay_date" name="paid_at" type="date" class="input tabular-nums" value={ todayISO() }></input>
+									</div>
+									<div>
+										<label for="wo_pay_method" class="t-caption mb-1.5 block text-ink-2">Metode</label>
+										<select id="wo_pay_method" name="method" class="input">
+											<option value="transfer">Transfer</option>
+											<option value="cash">Tunai</option>
+											<option value="other">Lainnya</option>
+										</select>
+									</div>
+									<div class="sm:col-span-2">
+										<label for="wo_pay_proof" class="t-caption mb-1.5 block text-ink-2">Bukti (opsional)</label>
+										<input id="wo_pay_proof" name="attachment" type="file" class="input py-2!" accept="image/*,application/pdf"></input>
+									</div>
+									<button type="submit" class="btn btn-primary">Catat Pembayaran</button>
+								</div>
+							</form>
+						}
+
+						if len(data.SOPayments) > 0 {
+							<div class="mt-4 space-y-2 border-t border-line pt-4">
+								for _, pay := range data.SOPayments {
+									<div class="flex flex-wrap items-center justify-between gap-2">
+										<div>
+											<div class="t-body text-ink">{ sales.PaymentKindLabel(pay.Kind) } · { rupiah(pay.Amount) }</div>
+											<div class="t-caption text-ink-3">{ shortDate(pay.PaidAt) } · { sales.MethodLabel(pay.Method) } · { pay.RecordedBy }</div>
+										</div>
+										if pay.ProofID != nil {
+											<a href={ templ.SafeURL("/files/" + itoa64(*pay.ProofID)) } target="_blank" rel="noopener" class="t-caption text-primary">Bukti</a>
+										}
+									</div>
+								}
+							</div>
+						}
+					</div>
+				}
+
+			</div>
+
+			<div class="space-y-5">
+					<div class="card p-5">
+						<h2 class="t-h2 text-ink">Jadwal &amp; Teknisi</h2>
+						<p class="t-caption mt-2 text-ink-2">
+							Jadwal:
+							if data.Order.ScheduledAt != nil {
+								<span class="text-ink">{ data.Order.ScheduledAt.In(jakarta()).Format("02 Jan 2006 15:04") }</span>
+							} else {
+								<span>belum diatur</span>
+							}
+						</p>
+
+						if data.CanSchedule && data.Order.Status != "done" && data.Order.Status != "cancelled" {
+							<form method="post" action={ templ.SafeURL(workOrderURL(data.Order.ID) + "/schedule") } class="mt-3 space-y-2">
+								@CsrfField(p)
+								<input name="scheduled_at" type="datetime-local" class="input tabular-nums" value={ woScheduleValue(data.Order) }></input>
+								<button type="submit" class="btn btn-ghost w-full">Simpan Jadwal</button>
+							</form>
+						}
+
+						<div class="mt-4 border-t border-line pt-3">
+							<div class="flex flex-wrap items-center justify-between gap-2">
+								<span class="t-caption text-ink-2">Tim teknisi: <span class="text-ink">{ woTechnicians(data.Order) }</span></span>
+							</div>
+
+							<div class="mt-2 flex flex-wrap gap-1.5">
+								for _, u := range data.Users {
+									if containsID(data.Order.TechnicianIDs, u.ID) {
+										<div class="flex items-center gap-1.5 rounded-full border border-line bg-surface-2 py-1 pl-2.5 pr-1.5">
+											<span class="t-caption text-ink">{ u.Name }</span>
+											if data.CanSchedule && data.Order.Status != "done" && data.Order.Status != "cancelled" {
+												<form method="post" action={ templ.SafeURL(workOrderURL(data.Order.ID) + "/technicians") }>
+													@CsrfField(p)
+													<input type="hidden" name="user_id" value={ itoa64(u.ID) }></input>
+													<button type="submit" name="action" value="remove" class="grid size-5 place-items-center rounded-full text-danger hover:bg-danger/10" title={ "Lepas " + u.Name }>&#215;</button>
+												</form>
+											}
+										</div>
+									}
+								}
+							</div>
+
+							if data.CanSchedule && data.Order.Status != "done" && data.Order.Status != "cancelled" {
+								<p class="t-caption mb-2 text-ink-2">Hanya teknisi dan freelance yang bisa ditugaskan. Pilih beberapa sekaligus, lalu simpan.</p>
+								if len(crewOffListNames(data.Users, data.Order.TechnicianNames)) > 0 {
+									<p class="t-caption mb-2 text-warning">
+										Tetap ditugaskan (di luar daftar teknisi): { joinNames(crewOffListNames(data.Users, data.Order.TechnicianNames)) }
+									</p>
+								}
+								<form method="post" action={ templ.SafeURL(workOrderURL(data.Order.ID) + "/technicians") } class="space-y-3">
+									@CsrfField(p)
+									// Anyone already on the job who is not in the visible list (their role
+									// changed) is carried through, so saving the team cannot drop them.
+									for _, uid := range data.Order.TechnicianIDs {
+										if !crewUserVisible(data.Users, uid) {
+											<input type="hidden" name="user_ids" value={ itoa64(uid) }></input>
+										}
+									}
+									<div class="max-h-52 space-y-1 overflow-y-auto rounded-xl border border-line bg-surface-2 p-2">
+										for _, u := range data.Users {
+											<label class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 t-body text-ink">
+												<input type="checkbox" name="user_ids" value={ itoa64(u.ID) } { checkedAttr(containsID(data.Order.TechnicianIDs, u.ID))... } class="size-4 rounded border-line accent-primary"></input>
+												{ userLabel(u) }
+											</label>
+										}
+									</div>
+									<button type="submit" class="btn btn-ghost w-full">Simpan Tim</button>
+								</form>
+							}
+						</div>
+					</div>
+
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Riwayat</h2>
+					<div class="mt-4 space-y-3">
+						for _, entry := range data.Timeline {
+							<div class="flex items-start gap-3">
+								<span class="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">{ initials(entry.ActorName) }</span>
+								<div class="min-w-0">
+									<div class="t-body text-ink">{ sales.WOLogLabel(entry.Action) }</div>
+									<div class="t-caption text-ink-3">
+										{ entry.ActorName } · { entry.CreatedAt.In(jakarta()).Format("02 Jan 15:04") }
+									</div>
+									if entry.Note != "" {
+										<p class="t-caption mt-1 rounded-lg bg-surface-2 p-2 text-ink-2">{ entry.Note }</p>
+									}
+									if entry.FileID != nil {
+										<a href={ templ.SafeURL("/files/" + itoa64(*entry.FileID)) } target="_blank" rel="noopener" class="mt-1 inline-block">
+											<img src={ "/files/" + itoa64(*entry.FileID) } alt="Foto pekerjaan" class="h-24 rounded-lg border border-line object-cover"></img>
+										</a>
+									}
+								</div>
+							</div>
+						}
+					</div>
+				</div>
+
+				if data.CanCancel && data.Order.Status != "done" && data.Order.Status != "cancelled" {
+					<form method="post" action={ templ.SafeURL(workOrderURL(data.Order.ID) + "/cancel") } class="card space-y-2 p-5" onsubmit="return confirm('Batalkan work order ini?')">
+						@CsrfField(p)
+						<h2 class="t-h2 text-ink">Batalkan</h2>
+						<input name="reason" class="input" placeholder="Alasan pembatalan" required></input>
+						<button type="submit" class="btn btn-ghost text-danger">Batalkan Work Order</button>
+					</form>
+				}
+
+				<div class="card p-5">
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<h2 class="t-h2 text-ink">Data NOC</h2>
+						if woTechnicalComplete(data.Order) {
+							@StatusBadge("Lengkap", "success")
+						} else {
+							@StatusBadge("Belum lengkap", "warning")
+						}
+					</div>
+					<p class="t-caption mt-2 text-ink-2">IP address dan PPPoE wajib diisi sebelum aktivasi.</p>
+					<form method="post" action={ templ.SafeURL(workOrderURL(data.Order.ID) + "/technical") } class="mt-3 space-y-2">
+						@CsrfField(p)
+						<input name="ip_address" class="input tabular-nums" value={ data.Order.IP } placeholder="IP address" { disabledAttr(!data.CanTechnical)... }></input>
+						<input name="pppoe_user" class="input" value={ data.Order.PPPoEUser } placeholder="PPPoE user" { disabledAttr(!data.CanTechnical)... }></input>
+						<input name="pppoe_pass" class="input" value={ data.Order.PPPoEPass } placeholder="PPPoE password" { disabledAttr(!data.CanTechnical)... }></input>
+						<input name="router" class="input" value={ data.Order.Router } placeholder="Router" { disabledAttr(!data.CanTechnical)... }></input>
+						<input name="modem_sn" class="input" value={ data.Order.ModemSN } placeholder="SN Modem" { disabledAttr(!data.CanTechnical)... }></input>
+						if data.CanTechnical {
+							<button type="submit" class="btn btn-ghost w-full">Simpan Data NOC</button>
+						}
+					</form>
+				</div>
+
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Aktivasi</h2>
+					if data.Order.Status == "done" {
+						<p class="t-body mt-2 text-ink-2">
+							Aktif { data.Order.ActivatedAt.In(jakarta()).Format("02 Jan 2006 15:04") } oleh { data.Order.ActivatedBy }.
+						</p>
+					} else if !woCanActivate(data.Order) {
+						<p class="t-body mt-2 text-ink-2">Work order ini dibatalkan.</p>
+					} else if data.CanActivate {
+						<form method="post" action={ templ.SafeURL(workOrderURL(data.Order.ID) + "/activate") } class="mt-3 space-y-2" onsubmit="return confirm('Aktifkan pelanggan ini? Work order akan ditutup dan status pelanggan menjadi Aktif.')">
+							@CsrfField(p)
+							<input name="note" class="input" placeholder="Catatan pengujian (opsional)"></input>
+							<button type="submit" class="btn btn-primary w-full" { disabledAttr(!woTechnicalComplete(data.Order))... }>Uji &amp; Aktifkan Pelanggan</button>
+						</form>
+						if !woTechnicalComplete(data.Order) {
+							<p class="t-caption mt-2 text-warning">Lengkapi data NOC terlebih dahulu.</p>
+						}
+					} else {
+						<p class="t-body mt-2 text-ink-2">Menunggu aktivasi oleh NOC/Admin.</p>
+					}
+				</div>
+
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Aset Terpasang</h2>
+					<p class="t-caption mt-1 text-ink-2">Perangkat yang diserahkan ke pelanggan ini (mis. modem/ONT).</p>
+					if data.CanAsset && data.Order.Status != "cancelled" {
+						<form method="post" action={ templ.SafeURL(workOrderURL(data.Order.ID) + "/assets") } class="mt-3 space-y-2">
+							@CsrfField(p)
+							<select name="asset_id" class="input">
+								<option value="">— pilih aset —</option>
+								for _, asset := range data.Assets {
+									<option value={ itoa64(asset.ID) }>{ assetLabel(asset) }</option>
+								}
+							</select>
+							<input name="note" class="input" placeholder="Catatan (opsional)"></input>
+							<button type="submit" class="btn btn-ghost w-full">Catat Pemasangan Aset</button>
+						</form>
+					}
+					if jobNeedsAssetRecord(data.Order, data.Assets) {
+						<p class="t-caption mt-3 rounded-lg bg-warning/10 p-2 text-warning">
+							Material perangkat sudah dicatat, tetapi belum ada aset yang tertaut ke pekerjaan ini.
+							Pilih aset di atas agar perangkat bisa dilacak ke pelanggan.
+						</p>
+					}
+
+					if len(assetsForJob(data.Order, data.Assets)) > 0 {
+						<div class="mt-3">
+							<div class="t-caption mb-1.5 uppercase tracking-wider text-ink-2">Dipasang pada pekerjaan ini</div>
+							<div class="space-y-2">
+								for _, asset := range assetsForJob(data.Order, data.Assets) {
+									<div class="rounded-xl border border-line bg-surface-2 p-3">
+										<div class="t-body text-ink">{ asset.Name }</div>
+										<div class="t-caption text-ink-3">{ asset.Code } · SN { emptyDash(asset.SerialNo) } · { inventoryConditionLabel(asset.Condition) }</div>
+									</div>
+								}
+							</div>
+						</div>
+					}
+
+					if len(otherAssetsForCustomer(data.Order, data.Assets)) > 0 {
+						<div class="mt-4">
+							<div class="t-caption mb-1.5 uppercase tracking-wider text-ink-2">Perangkat lain milik pelanggan ini</div>
+							<div class="space-y-2">
+								for _, asset := range otherAssetsForCustomer(data.Order, data.Assets) {
+									<div class="rounded-xl border border-line p-3">
+										<div class="t-body text-ink-2">{ asset.Name }</div>
+										<div class="t-caption text-ink-3">{ asset.Code } · SN { emptyDash(asset.SerialNo) } · { inventoryConditionLabel(asset.Condition) }</div>
+									</div>
+								}
+							</div>
+						</div>
+					}
+				</div>
+			</div>
+		</div>
+	</div>
+}

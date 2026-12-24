@@ -1,0 +1,220 @@
+package views
+
+// Icon renders an inline stroke icon (24x24, Lucide-style geometry) so the app
+// ships without an icon-font dependency.
+templ Icon(name string, class string) {
+	<svg class={ class } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		switch name {
+			case "dashboard":
+				<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"></rect>
+				<rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"></rect>
+				<rect x="3" y="13.5" width="18" height="7.5" rx="1.5"></rect>
+			case "calendar":
+				<rect x="3" y="4.5" width="18" height="16.5" rx="2"></rect>
+				<path d="M8 2.5v4M16 2.5v4M3 9.5h18"></path>
+			case "calendar-check":
+				<rect x="3" y="4.5" width="18" height="16.5" rx="2"></rect>
+				<path d="M8 2.5v4M16 2.5v4M3 9.5h18"></path>
+				<path d="m9 15 2 2 4-4"></path>
+			case "users":
+				<circle cx="9" cy="8" r="3.25"></circle>
+				<path d="M3.5 19.5c0-3 2.5-4.75 5.5-4.75s5.5 1.75 5.5 4.75"></path>
+				<path d="M15.5 5.4a3.2 3.2 0 0 1 0 6.2"></path>
+				<path d="M17.5 15.2c2 .6 3 2.2 3 4.3"></path>
+			case "user-check":
+				<circle cx="10" cy="8" r="3.5"></circle>
+				<path d="M3.5 20c0-3.2 2.9-5 6.5-5 1.1 0 2.1.15 3 .45"></path>
+				<path d="m15.5 17.5 2 2 3.5-3.5"></path>
+			case "clipboard-check":
+				<rect x="5" y="4" width="14" height="17.5" rx="2"></rect>
+				<path d="M9 4V3.2A1.2 1.2 0 0 1 10.2 2h3.6A1.2 1.2 0 0 1 15 3.2V4"></path>
+				<path d="m9 13.5 2 2 4-4"></path>
+			case "clipboard-list":
+				<rect x="5" y="4" width="14" height="17.5" rx="2"></rect>
+				<path d="M9 4V3.2A1.2 1.2 0 0 1 10.2 2h3.6A1.2 1.2 0 0 1 15 3.2V4"></path>
+				<path d="M9 11h6M9 15h6"></path>
+			case "wallet":
+				<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H18a2 2 0 0 1 2 2v1"></path>
+				<rect x="3" y="7.5" width="18" height="13" rx="2.5"></rect>
+				<circle cx="16.5" cy="14" r="1.25"></circle>
+			case "ticket":
+				<path d="M3 10V7.5A1.5 1.5 0 0 1 4.5 6h15A1.5 1.5 0 0 1 21 7.5V10a2 2 0 0 0 0 4v2.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 16.5V14a2 2 0 0 0 0-4Z"></path>
+				<path d="M14 6v12" stroke-dasharray="2 3"></path>
+			case "cart":
+				<circle cx="9" cy="20" r="1.4"></circle>
+				<circle cx="17" cy="20" r="1.4"></circle>
+				<path d="M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.3a1.5 1.5 0 0 0 1.5-1.2L21 8H6"></path>
+			case "box":
+				<path d="M21 8.2 12 3.5 3 8.2v7.6l9 4.7 9-4.7Z"></path>
+				<path d="m3 8.2 9 4.7 9-4.7"></path>
+				<path d="M12 12.9v7.6"></path>
+			case "hard-drive":
+				<rect x="3" y="13" width="18" height="7" rx="2"></rect>
+				<path d="M5.5 13 7 6.8A1.5 1.5 0 0 1 8.45 5.7h7.1A1.5 1.5 0 0 1 17 6.8L18.5 13"></path>
+				<circle cx="17" cy="16.5" r="1"></circle>
+			case "banknote":
+				<rect x="3" y="6.5" width="18" height="11" rx="2"></rect>
+				<circle cx="12" cy="12" r="2.4"></circle>
+				<path d="M6.5 9.6h.01M17.5 14.4h.01"></path>
+			case "receipt":
+				<path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21Z"></path>
+				<path d="M9.5 8h5M9.5 12h5"></path>
+			case "landmark":
+				<path d="M3 9.5 12 4l9 5.5"></path>
+				<path d="M5 9.5V19M9.5 9.5V19M14.5 9.5V19M19 9.5V19"></path>
+				<path d="M3 19h18"></path>
+			case "chart-bar":
+				<path d="M3 20.5h18"></path>
+				<path d="M6.5 20.5v-6M12 20.5V5M17.5 20.5v-9"></path>
+			case "settings":
+				<path d="M4 7h9M19 7h1M4 17h3M13 17h7"></path>
+				<circle cx="16" cy="7" r="2.2"></circle>
+				<circle cx="10" cy="17" r="2.2"></circle>
+			case "search":
+				<circle cx="11" cy="11" r="7"></circle>
+				<path d="m20 20-3.5-3.5"></path>
+			case "bell":
+				<path d="M18 8.5a6 6 0 1 0-12 0c0 6-2.5 7.5-2.5 7.5h17S18 14.5 18 8.5"></path>
+				<path d="M13.7 19.6a2 2 0 0 1-3.4 0"></path>
+			case "sun":
+				<circle cx="12" cy="12" r="4"></circle>
+				<path d="M12 2.5v2M12 19.5v2M4.5 4.5l1.4 1.4M18.1 18.1l1.4 1.4M2.5 12h2M19.5 12h2M4.5 19.5l1.4-1.4M18.1 5.9l1.4-1.4"></path>
+			case "moon":
+				<path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a7 7 0 0 0 10.7 10.7Z"></path>
+			case "chevron-down":
+				<path d="m6 9 6 6 6-6"></path>
+			case "chevron-left":
+				<path d="m15 6-6 6 6 6"></path>
+			case "arrow-right":
+				<path d="M5 12h14"></path>
+				<path d="m13 6 6 6-6 6"></path>
+			case "menu":
+				<path d="M4 6h16M4 12h16M4 18h16"></path>
+			case "x":
+				<path d="M6 6l12 12M18 6 6 18"></path>
+			case "logout":
+				<path d="M9 21H5.5A1.5 1.5 0 0 1 4 19.5v-15A1.5 1.5 0 0 1 5.5 3H9"></path>
+				<path d="m16 16.5 4.5-4.5L16 7.5"></path>
+				<path d="M20.5 12H10"></path>
+			case "user":
+				<circle cx="12" cy="8" r="3.5"></circle>
+				<path d="M4.5 20c0-3.6 3.4-5.5 7.5-5.5s7.5 1.9 7.5 5.5"></path>
+			case "trending-up":
+				<path d="m3 17 6-6 4 4 8-8"></path>
+				<path d="M15 7h6v6"></path>
+			case "trending-down":
+				<path d="m3 7 6 6 4-4 8 8"></path>
+				<path d="M15 17h6v-6"></path>
+			case "plus":
+				<path d="M12 5v14M5 12h14"></path>
+			case "download":
+				<path d="M12 3v12"></path>
+				<path d="m7 10 5 5 5-5"></path>
+				<path d="M4 19h16"></path>
+			case "filter":
+				<path d="M3 5h18l-7 8v6l-4-2v-4Z"></path>
+			case "eye":
+				<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"></path>
+				<circle cx="12" cy="12" r="3"></circle>
+			case "eye-off":
+				<path d="m3 3 18 18"></path>
+				<path d="M10.6 5.8A9.8 9.8 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17.5 17.5 0 0 1-3.3 4.2M6.4 7.3A17 17 0 0 0 2.5 12S6 18.5 12 18.5c1 0 2-.2 2.9-.5"></path>
+				<path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"></path>
+			case "shield":
+				<path d="M12 3 5 5.8v5.4c0 4.3 2.9 8.3 7 9.3 4.1-1 7-5 7-9.3V5.8Z"></path>
+				<path d="m9.5 11.8 1.8 1.8 3.4-3.4"></path>
+			case "zap":
+				<path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"></path>
+			case "message-circle":
+				<path d="M21 12a8.5 8.5 0 0 1-12.4 7.5L3 21l1.5-5.4A8.5 8.5 0 1 1 21 12Z"></path>
+			case "check-circle":
+				<circle cx="12" cy="12" r="9"></circle>
+				<path d="m8.5 12.5 2.5 2.5 4.5-5"></path>
+			case "x-circle":
+				<circle cx="12" cy="12" r="9"></circle>
+				<path d="m9 9 6 6M15 9l-6 6"></path>
+			case "clock":
+				<circle cx="12" cy="12" r="9"></circle>
+				<path d="M12 7v5l3.5 2"></path>
+			case "alert-triangle":
+				<path d="M12 3.5 2.5 20h19Z"></path>
+				<path d="M12 9.5v4.5M12 17.2h.01"></path>
+			case "map-pin":
+				<path d="M12 21s-7-5.3-7-11a7 7 0 1 1 14 0c0 5.7-7 11-7 11Z"></path>
+				<circle cx="12" cy="10" r="2.5"></circle>
+			default:
+				<circle cx="12" cy="12" r="9"></circle>
+		}
+	</svg>
+}
+
+// KpiCard is the metric card from the design system (§5.1).
+templ KpiCard(k KPI) {
+	<div class="card p-5">
+		<div class="flex items-start justify-between gap-3">
+			<span class="t-caption text-ink-2">{ k.Label }</span>
+			<span class={ chipClass(k.Tone) }>
+				@Icon(k.Icon, "size-5")
+			</span>
+		</div>
+		<div class="mt-3 whitespace-nowrap text-[28px] font-bold leading-tight tracking-tight text-ink tabular-nums 2xl:text-[32px]">{ k.Value }</div>
+		<div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+			<span class={ trendClass(k.TrendTone) }>
+				@Icon(trendIcon(k.Up), "size-3.5")
+				<span class="t-caption tabular-nums">{ k.Delta }</span>
+			</span>
+			<span class="t-caption text-ink-3">{ k.Note }</span>
+		</div>
+	</div>
+}
+
+// StatusBadge is the pill used in tables and lists (§5.3).
+templ StatusBadge(text string, tone string) {
+	<span class={ badgeClass(tone) }>
+		<span class={ "size-1.5 shrink-0 rounded-full " + dotClass(tone) }></span>
+		{ text }
+	</span>
+}
+
+// CsrfField emits the hidden input carrying the session CSRF token.
+templ CsrfField(p Page) {
+	<input type="hidden" name="csrf_token" value={ p.CSRFToken }></input>
+}
+
+// EmptyState is the placeholder shown when a list has no rows.
+templ EmptyState(icon string, title string, message string) {
+	<div class="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
+		<span class="grid size-12 place-items-center rounded-2xl bg-primary/10 text-primary">
+			@Icon(icon, "size-6")
+		</span>
+		<h3 class="t-h2 text-ink">{ title }</h3>
+		<p class="t-body max-w-md text-ink-2">{ message }</p>
+	</div>
+}
+
+// Pagination renders prev/next links that preserve the current search query.
+templ Pagination(baseURL string, page int, pages int, total int) {
+	<div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
+		<span class="t-caption text-ink-2">{ itoa(total) } data · halaman { itoa(page) } dari { itoa(pages) }</span>
+		<div class="flex items-center gap-2">
+			if page > 1 {
+				<a href={ templ.SafeURL(baseURL + "&page=" + itoa(page-1)) } class="btn btn-ghost py-1.5!">Sebelumnya</a>
+			}
+			if page < pages {
+				<a href={ templ.SafeURL(baseURL + "&page=" + itoa(page+1)) } class="btn btn-ghost py-1.5!">Berikutnya</a>
+			}
+		</div>
+	</div>
+}
+
+// PanelTitle is the header row inside a card.
+templ PanelTitle(title string, sub string) {
+	<div class="flex items-start justify-between gap-3">
+		<div>
+			<h2 class="t-h2 text-ink">{ title }</h2>
+			if sub != "" {
+				<p class="t-caption mt-0.5 text-ink-2">{ sub }</p>
+			}
+		</div>
+	</div>
+}

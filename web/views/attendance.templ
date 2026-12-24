@@ -1,0 +1,604 @@
+package views
+
+import "axerp/internal/modules/attendance"
+
+// AttendanceMinePage is the self-service clock station: camera, location,
+// offline queue, today's summary, history and correction requests.
+templ AttendanceMinePage(p Page, data AttendancePage) {
+	@Layout(p, attendanceMineBody(p, data))
+}
+
+templ attendanceMineBody(p Page, data AttendancePage) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Absensi</h1>
+				<p class="t-body mt-1 text-ink-2">
+					{ dayName(timeNow()) }, { dateLabel(timeNow()) }
+					if data.HasShift {
+						<span> · Shift { data.Shift.Name } ({ data.Shift.StartTime }–{ data.Shift.EndTime })</span>
+					}
+				</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				if data.CanManage {
+					<a href="/attendance/recap" class="btn btn-ghost">
+						@Icon("clipboard-list", "size-4")
+						Rekap &amp; Koreksi
+					</a>
+				}
+			</div>
+		</div>
+
+		if !data.HasEmployee {
+			<div class="card p-8 text-center">
+				<span class="mx-auto grid size-12 place-items-center rounded-2xl bg-warning/10 text-warning">
+					@Icon("alert-triangle", "size-6")
+				</span>
+				<h2 class="t-h2 mt-3 text-ink">Akun belum terhubung ke data karyawan</h2>
+				<p class="t-body mx-auto mt-2 max-w-md text-ink-2">
+					Absensi memerlukan data kepegawaian. Minta HR menghubungkan akun Anda dengan data karyawan
+					di halaman Karyawan → Detail → Akun login.
+				</p>
+			</div>
+		} else {
+			<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+				<div class="card p-5 lg:col-span-2"
+					x-data="clockStation"
+					data-token={ p.CSRFToken }
+					data-selfie-required={ boolStr(data.SelfieRequired) }
+					data-can-offline={ boolStr(data.CanOffline) }
+					data-has-open={ boolStr(data.HasToday && data.Today.ClockInAt != nil && data.Today.ClockOutAt == nil) }
+				>
+					<div class="flex flex-wrap items-start justify-between gap-3">
+						<div>
+							<h2 class="t-h2 text-ink">Stasiun Absensi</h2>
+							<p class="t-caption mt-0.5 text-ink-2">
+								if data.SelfieRequired {
+									Selfie wajib · lokasi dan waktu dicatat otomatis
+								} else {
+									Selfie opsional · lokasi dan waktu dicatat otomatis
+								}
+							</p>
+						</div>
+						<span class="t-caption inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-ink-2">
+							<span class="size-1.5 rounded-full" :class="online ? 'bg-success' : 'bg-danger'"></span>
+							<span x-text="online ? 'Online' : 'Offline'">Online</span>
+						</span>
+					</div>
+
+					<div x-show="!online" x-cloak class="mt-4 flex items-start gap-2.5 rounded-xl border border-warning/25 bg-warning/10 p-3.5">
+						<span class="mt-0.5 shrink-0 text-warning">@Icon("alert-triangle", "size-4.5")</span>
+						<div class="min-w-0">
+							<p class="t-body text-ink">Tidak ada koneksi. Absensi akan disimpan di perangkat dan terkirim otomatis saat online kembali.</p>
+							<p class="t-caption mt-1 text-ink-2">
+								Antrean tersimpan: <span class="font-semibold" x-text="queueCount">0</span> entri
+							</p>
+						</div>
+					</div>
+
+					<div x-show="online && queueCount > 0" x-cloak class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/10 p-3.5">
+						<p class="t-body text-ink">
+							Ada <span class="font-semibold" x-text="queueCount">0</span> absensi offline yang belum terkirim.
+						</p>
+						<button type="button" class="btn btn-primary py-1.5!" @click="flushQueue()" :disabled="syncing">
+							<span x-show="!syncing">Kirim Sekarang</span>
+							<span x-show="syncing" x-cloak>Mengirim…</span>
+						</button>
+					</div>
+
+					<div class="relative mt-4 overflow-hidden rounded-xl border border-line bg-sidebar" style="aspect-ratio: 4 / 3">
+						<video x-ref="video" class="size-full object-cover" autoplay playsinline muted x-show="!preview"></video>
+						<img x-show="preview" x-cloak :src="preview" alt="Pratinjau selfie" class="size-full object-cover"></img>
+						<div x-show="!cameraReady && !preview" class="absolute inset-0 grid place-items-center p-6 text-center">
+							<div>
+								<span class="mx-auto grid size-12 place-items-center rounded-2xl bg-white/10 text-accent-light">
+									@Icon("user", "size-6")
+								</span>
+								<p class="t-body mt-3 text-sidebar-ink" x-text="cameraMessage">Kamera belum aktif</p>
+							</div>
+						</div>
+					</div>
+
+					<div class="mt-4 flex flex-wrap items-center gap-2">
+						<button type="button" class="btn btn-ghost" @click="startCamera()" x-show="!cameraReady && !preview" x-cloak>
+							@Icon("user", "size-4")
+							Aktifkan Kamera
+						</button>
+						<button type="button" class="btn btn-ghost" @click="capture()" x-show="cameraReady && !preview" x-cloak>
+							@Icon("check-circle", "size-4")
+							Ambil Selfie
+						</button>
+						<button type="button" class="btn btn-ghost" @click="retake()" x-show="preview" x-cloak>
+							@Icon("x-circle", "size-4")
+							Ulangi
+						</button>
+
+						<span class="t-caption inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-ink-2">
+							<span class="size-1.5 rounded-full" :class="position ? 'bg-success' : 'bg-ink-3'"></span>
+							<span x-text="positionLabel">Mengambil lokasi…</span>
+						</span>
+
+						<div class="ml-auto flex flex-wrap items-center gap-2">
+							<button type="button" class="btn btn-primary" @click="submitClock('in')" :disabled="busy || !canSubmit">
+								@Icon("clock", "size-4")
+								Clock In
+							</button>
+							<button type="button" class="btn btn-ghost" @click="submitClock('out')" :disabled="busy || !canSubmit">
+								@Icon("logout", "size-4")
+								Clock Out
+							</button>
+						</div>
+					</div>
+
+					<div x-show="message" x-cloak class="mt-4 flex items-start gap-2.5 rounded-xl border p-3.5" :class="messageTone">
+						<p class="t-body text-ink" x-text="message"></p>
+					</div>
+				</div>
+
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Ringkasan Hari Ini</h2>
+					if !data.HasToday {
+						<p class="t-body mt-3 text-ink-2">Belum ada absensi hari ini.</p>
+					} else {
+						<div class="mt-4 space-y-3">
+							<div class="flex items-center justify-between gap-3">
+								<span class="t-caption text-ink-2">Status</span>
+								@StatusBadge(attendance.StatusLabel(data.Today.Status), attendance.StatusTone(data.Today.Status))
+							</div>
+							<div class="flex items-center justify-between gap-3">
+								<span class="t-caption text-ink-2">Masuk</span>
+								<span class="t-body tabular-nums text-ink">{ clockLabel(data.Today.ClockInAt) }</span>
+							</div>
+							<div class="flex items-center justify-between gap-3">
+								<span class="t-caption text-ink-2">Keluar</span>
+								<span class="t-body tabular-nums text-ink">{ clockLabel(data.Today.ClockOutAt) }</span>
+							</div>
+							<div class="flex items-center justify-between gap-3">
+								<span class="t-caption text-ink-2">Terlambat</span>
+								<span class="t-body tabular-nums text-ink">{ minutesLabel(data.Today.LateMinutes) }</span>
+							</div>
+							<div class="flex items-center justify-between gap-3">
+								<span class="t-caption text-ink-2">Jarak dari kantor</span>
+								<span class="t-body tabular-nums text-ink">{ distanceLabel(data.Today.ClockInDistance) }</span>
+							</div>
+							<div class="flex items-center justify-between gap-3">
+								<span class="t-caption text-ink-2">Sumber</span>
+								<span class="t-body text-ink">{ attendance.SourceLabel(data.Today.ClockInSource) }</span>
+							</div>
+
+							<div class="flex items-center gap-2 border-t border-line pt-3">
+								if data.Today.ClockInSelfieID != nil {
+									<a href={ templ.SafeURL("/files/" + itoa64(*data.Today.ClockInSelfieID)) } target="_blank" rel="noopener" class="block">
+										<img src={ "/files/" + itoa64(*data.Today.ClockInSelfieID) } alt="Selfie clock-in" class="size-16 rounded-xl border border-line object-cover"></img>
+									</a>
+								}
+								if data.Today.ClockOutSelfieID != nil {
+									<a href={ templ.SafeURL("/files/" + itoa64(*data.Today.ClockOutSelfieID)) } target="_blank" rel="noopener" class="block">
+										<img src={ "/files/" + itoa64(*data.Today.ClockOutSelfieID) } alt="Selfie clock-out" class="size-16 rounded-xl border border-line object-cover"></img>
+									</a>
+								}
+							</div>
+
+							if len(data.Today.AnomalyFlags) > 0 {
+								<div class="flex flex-wrap gap-1.5 border-t border-line pt-3">
+									for _, flag := range data.Today.AnomalyFlags {
+										@StatusBadge(attendance.FlagLabel(flag), "warning")
+									}
+								</div>
+							}
+						</div>
+					}
+				</div>
+			</div>
+
+			<div class="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-3">
+				<div class="card xl:col-span-2">
+					<div class="flex flex-wrap items-center justify-between gap-3 p-5 pb-2">
+						@PanelTitle("Riwayat 14 Hari", "Absensi terbaru Anda")
+					</div>
+					if len(data.History) == 0 {
+						@EmptyState("calendar-check", "Belum ada riwayat", "Riwayat absensi akan tampil setelah clock-in pertama.")
+					} else {
+						<div class="overflow-x-auto">
+							<table class="w-full min-w-[640px] border-collapse">
+								<thead>
+									<tr>
+										<th class="table-th">Tanggal</th>
+										<th class="table-th">Masuk</th>
+										<th class="table-th">Keluar</th>
+										<th class="table-th">Terlambat</th>
+										<th class="table-th">Status</th>
+										<th class="table-th">Sumber</th>
+									</tr>
+								</thead>
+								<tbody>
+									for _, rec := range data.History {
+										<tr class="table-row">
+											<td class="table-td whitespace-nowrap">
+												{ dayName(rec.WorkDate) }, { dateLabel(rec.WorkDate) }
+											</td>
+											<td class="table-td tabular-nums">{ clockLabel(rec.ClockInAt) }</td>
+											<td class="table-td tabular-nums">{ clockLabel(rec.ClockOutAt) }</td>
+											<td class="table-td tabular-nums">{ minutesLabel(rec.LateMinutes) }</td>
+											<td class="table-td">@StatusBadge(attendance.StatusLabel(rec.Status), attendance.StatusTone(rec.Status))</td>
+											<td class="table-td text-ink-2">{ attendance.SourceLabel(rec.ClockInSource) }</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					}
+				</div>
+
+				<div class="space-y-5">
+					<div class="card p-5" x-data="{ open: false }">
+						<div class="flex flex-wrap items-center justify-between gap-3">
+							<div>
+								<h2 class="t-h2 text-ink">Ajukan Koreksi</h2>
+								<p class="t-caption mt-0.5 text-ink-2">Lupa absen? Ajukan perbaikan, HR akan memverifikasi.</p>
+							</div>
+							<button type="button" class="btn btn-ghost py-1.5!" @click="open = !open">
+								<span x-show="!open">Buka</span>
+								<span x-show="open" x-cloak>Tutup</span>
+							</button>
+						</div>
+						<form x-show="open" x-cloak method="post" action="/attendance/corrections" class="mt-4 space-y-3">
+							@CsrfField(p)
+							<div>
+								<label for="work_date" class="t-caption mb-1.5 block text-ink-2">Tanggal</label>
+								<input id="work_date" name="work_date" type="date" class="input tabular-nums" value={ isoDate(timeNow()) } required></input>
+							</div>
+							<div class="grid grid-cols-2 gap-3">
+								<div>
+									<label for="clock_in" class="t-caption mb-1.5 block text-ink-2">Jam masuk</label>
+									<input id="clock_in" name="clock_in" class="input tabular-nums" placeholder="08:00"></input>
+								</div>
+								<div>
+									<label for="clock_out" class="t-caption mb-1.5 block text-ink-2">Jam keluar</label>
+									<input id="clock_out" name="clock_out" class="input tabular-nums" placeholder="17:00"></input>
+								</div>
+							</div>
+							<div>
+								<label for="reason" class="t-caption mb-1.5 block text-ink-2">Alasan</label>
+								<input id="reason" name="reason" class="input" placeholder="mis. lupa clock-in karena darurat" required></input>
+							</div>
+							<button type="submit" class="btn btn-primary w-full">Kirim Pengajuan</button>
+						</form>
+					</div>
+
+					<div class="card p-5">
+						@PanelTitle("Pengajuan Saya", "Status verifikasi HR")
+						if len(data.Corrections) == 0 {
+							<p class="t-body mt-3 text-ink-2">Belum ada pengajuan koreksi.</p>
+						} else {
+							<div class="mt-3 space-y-2">
+								for _, c := range data.Corrections {
+									<div class="rounded-xl border border-line bg-surface-2 p-3">
+										<div class="flex items-center justify-between gap-2">
+											<span class="t-body text-ink">{ dateLabel(c.WorkDate) }</span>
+											@StatusBadge(correctionStatusLabel(c.Status), correctionStatusTone(c.Status))
+										</div>
+										<p class="t-caption mt-1 text-ink-2">{ c.Reason }</p>
+									</div>
+								}
+							</div>
+						}
+					</div>
+				</div>
+			</div>
+		}
+	</div>
+}
+
+// AttendanceRecapPage is the HR recap with the correction queue.
+templ AttendanceRecapPage(p Page, data AttendanceRecapPageData) {
+	@Layout(p, attendanceRecapBody(p, data))
+}
+
+templ recapPrintButton() {
+	<button type="button" class="btn btn-ghost no-print" onclick="window.print()">
+		@Icon("receipt", "size-4")
+		Cetak
+	</button>
+}
+
+templ attendanceRecapBody(p Page, data AttendanceRecapPageData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Rekap Absensi</h1>
+				<p class="t-body mt-1 text-ink-2">Pantau kehadiran, keterlambatan, dan anomali absensi lapangan.</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				<a href={ templ.SafeURL(recapExportURL(data.Filter)) } class="btn btn-ghost">
+					@Icon("download", "size-4")
+					Ekspor CSV
+				</a>
+				<a href="/attendance" class="btn btn-ghost">
+					@Icon("calendar-check", "size-4")
+					Stasiun Saya
+				</a>
+			</div>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+			@recapStat("Hadir", itoa(data.Summary.Present), "success")
+			@recapStat("Terlambat", itoa(data.Summary.Late), "warning")
+			@recapStat("Alfa", itoa(data.Summary.Absent), "danger")
+			@recapStat("Cuti/Sakit", itoa(data.Summary.Leave), "primary")
+			@recapStat("Anomali", itoa(data.Summary.Flagged), "warning")
+			@recapStat("Total Baris", itoa(data.Summary.Total), "neutral")
+		</div>
+
+		if len(data.Corrections) > 0 {
+			<div class="card mt-5">
+				<div class="border-b border-line p-5">
+					<h2 class="t-h2 text-ink">Menunggu Persetujuan ({ itoa(len(data.Corrections)) })</h2>
+					<p class="t-caption mt-1 text-ink-2">Koreksi yang diajukan karyawan. Menyetujui akan langsung mengubah catatan absensi.</p>
+				</div>
+				<div class="divide-y divide-line">
+					for _, c := range data.Corrections {
+						<form method="post" action={ templ.SafeURL("/attendance/corrections/" + itoa64(c.ID) + "/decide") } class="flex flex-wrap items-end gap-3 p-5">
+							@CsrfField(p)
+							<div class="min-w-[220px] flex-1">
+								<div class="t-body text-ink">{ c.EmployeeNm } <span class="text-ink-3">· { dateLabel(c.WorkDate) }</span></div>
+								<div class="t-caption mt-0.5 text-ink-2">{ c.Reason }</div>
+								<div class="t-caption mt-0.5 text-ink-3">Diajukan oleh { c.RequestedBy }</div>
+							</div>
+							<div class="w-56">
+								<label for={ "note_" + itoa64(c.ID) } class="t-caption mb-1.5 block text-ink-2">Catatan (opsional)</label>
+								<input id={ "note_" + itoa64(c.ID) } name="note" class="input py-1.5!"></input>
+							</div>
+							<div class="flex items-center gap-2">
+								<button type="submit" name="decision" value="approve" class="btn btn-primary py-1.5!">Setujui</button>
+								<button type="submit" name="decision" value="reject" class="btn btn-ghost py-1.5! text-danger">Tolak</button>
+							</div>
+						</form>
+					}
+				</div>
+			</div>
+		}
+
+		<div class="card mt-5 overflow-hidden">
+			<form method="get" action="/attendance/recap" class="no-print grid grid-cols-1 items-end gap-3 border-b border-line p-5 sm:grid-cols-2 lg:grid-cols-6">
+				<div>
+					<label for="from" class="t-caption mb-1.5 block text-ink-2">Dari</label>
+					<input id="from" name="from" type="date" class="input tabular-nums" value={ isoDate(data.Filter.From) }></input>
+				</div>
+				<div>
+					<label for="to" class="t-caption mb-1.5 block text-ink-2">Sampai</label>
+					<input id="to" name="to" type="date" class="input tabular-nums" value={ isoDate(data.Filter.To) }></input>
+				</div>
+				<div>
+					<label for="employee" class="t-caption mb-1.5 block text-ink-2">Karyawan</label>
+					<select id="employee" name="employee" class="input">
+						<option value="0">Semua</option>
+						for _, e := range data.Employees {
+							<option value={ itoa64(e.ID) } { selectedAttr(data.Filter.EmployeeID == e.ID)... }>{ e.Name }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="dept" class="t-caption mb-1.5 block text-ink-2">Departemen</label>
+					<select id="dept" name="dept" class="input">
+						<option value="0">Semua</option>
+						for _, d := range data.Departments {
+							<option value={ itoa64(d.ID) } { selectedAttr(data.Filter.DepartmentID == d.ID)... }>{ d.Name }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="status" class="t-caption mb-1.5 block text-ink-2">Status</label>
+					<select id="status" name="status" class="input">
+						<option value="" { selectedAttr(data.Filter.Status == "")... }>Semua</option>
+						for _, option := range []string{"present", "late", "leave", "sick", "absent", "day_off"} {
+							<option value={ option } { selectedAttr(data.Filter.Status == option)... }>{ attendance.StatusLabel(option) }</option>
+						}
+					</select>
+				</div>
+				<div class="flex items-center gap-2">
+					<button type="submit" class="btn btn-primary">
+						@Icon("filter", "size-4")
+						Terapkan
+					</button>
+					<a href="/attendance/recap" class="btn btn-ghost">Reset</a>
+				</div>
+			</form>
+
+			if len(data.Records) == 0 {
+				@EmptyState("calendar-check", "Tidak ada catatan", "Tidak ada absensi pada rentang dan filter yang dipilih.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[1080px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Tanggal</th>
+								<th class="table-th">Karyawan</th>
+								<th class="table-th">Shift</th>
+								<th class="table-th">Masuk</th>
+								<th class="table-th">Keluar</th>
+								<th class="table-th">Terlambat</th>
+								<th class="table-th">Jarak</th>
+								<th class="table-th">Status</th>
+								<th class="table-th">Sumber</th>
+								<th class="table-th">Anomali</th>
+								<th class="table-th aksi-col text-right">Aksi</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, rec := range data.Records {
+								<tr class="table-row">
+									<td class="table-td whitespace-nowrap">
+										{ dayName(rec.WorkDate) }, { dateLabel(rec.WorkDate) }
+									</td>
+									<td class="table-td">
+										<div class="font-medium text-ink">{ rec.EmployeeNm }</div>
+										<div class="t-caption text-ink-3">{ rec.EmployeeNo } · { rec.Department }</div>
+									</td>
+									<td class="table-td text-ink-2">{ emptyDash(rec.ShiftName) }</td>
+									<td class="table-td tabular-nums">
+										{ clockLabel(rec.ClockInAt) }
+										if rec.ClockInSelfieID != nil {
+											<a href={ templ.SafeURL("/files/" + itoa64(*rec.ClockInSelfieID)) } target="_blank" rel="noopener" class="ml-1 align-middle text-primary">@Icon("eye", "size-3.5")</a>
+										}
+									</td>
+									<td class="table-td tabular-nums">{ clockLabel(rec.ClockOutAt) }</td>
+									<td class="table-td tabular-nums">{ minutesLabel(rec.LateMinutes) }</td>
+									<td class="table-td tabular-nums text-ink-2">{ distanceLabel(rec.ClockInDistance) }</td>
+									<td class="table-td">@StatusBadge(attendance.StatusLabel(rec.Status), attendance.StatusTone(rec.Status))</td>
+									<td class="table-td text-ink-2">{ attendance.SourceLabel(rec.ClockInSource) }</td>
+									<td class="table-td">
+										if len(rec.AnomalyFlags) == 0 {
+											<span class="t-caption text-ink-3">—</span>
+										} else {
+											<div class="flex flex-wrap gap-1">
+												for _, flag := range rec.AnomalyFlags {
+													@StatusBadge(attendance.FlagLabel(flag), "warning")
+												}
+											</div>
+										}
+									</td>
+									<td class="table-td text-right">
+										<a href={ templ.SafeURL("/attendance/records/" + itoa64(rec.ID)) } class="btn btn-ghost py-1.5!">Koreksi</a>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+					@Pager(data.Pager, "/attendance/recap", data.Query)
+			}
+		</div>
+	</div>
+}
+
+templ recapStat(label string, value string, tone string) {
+	<div class="card p-4">
+		<div class="t-caption flex items-center gap-1.5 text-ink-2">
+			<span class={ "size-2 shrink-0 rounded-full " + dotClass(tone) }></span>
+			{ label }
+		</div>
+		<div class="mt-1 text-2xl font-bold tabular-nums text-ink">{ value }</div>
+	</div>
+}
+
+// AttendanceRecordPage is the HR correction form for one record.
+templ AttendanceRecordPage(p Page, data AttendanceRecordData) {
+	@Layout(p, attendanceRecordBody(p, data))
+}
+
+templ attendanceRecordBody(p Page, data AttendanceRecordData) {
+	<div class="mx-auto max-w-3xl">
+		<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Koreksi Absensi</h1>
+				<p class="t-body mt-1 text-ink-2">
+					{ data.Record.EmployeeNm } · { dateLabel(data.Record.WorkDate) }
+					if data.Record.ShiftName != "" {
+						<span> · shift { data.Record.ShiftName }</span>
+					}
+				</p>
+			</div>
+			<a href="/attendance/recap" class="btn btn-ghost">Kembali</a>
+		</div>
+
+		<div class="card p-5 sm:p-6">
+			<h2 class="t-h2 text-ink">Catatan Saat Ini</h2>
+			<dl class="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+				<div>
+					<dt class="t-caption text-ink-2">Masuk</dt>
+					<dd class="t-body tabular-nums text-ink">{ clockLabel(data.Record.ClockInAt) }</dd>
+				</div>
+				<div>
+					<dt class="t-caption text-ink-2">Keluar</dt>
+					<dd class="t-body tabular-nums text-ink">{ clockLabel(data.Record.ClockOutAt) }</dd>
+				</div>
+				<div>
+					<dt class="t-caption text-ink-2">Status</dt>
+					<dd class="mt-0.5">@StatusBadge(attendance.StatusLabel(data.Record.Status), attendance.StatusTone(data.Record.Status))</dd>
+				</div>
+				<div>
+					<dt class="t-caption text-ink-2">Sumber</dt>
+					<dd class="t-body text-ink">{ attendance.SourceLabel(data.Record.ClockInSource) }</dd>
+				</div>
+				<div>
+					<dt class="t-caption text-ink-2">Jarak dari kantor</dt>
+					<dd class="t-body tabular-nums text-ink">{ distanceLabel(data.Record.ClockInDistance) }</dd>
+				</div>
+				<div>
+					<dt class="t-caption text-ink-2">Geofence</dt>
+					<dd class="mt-0.5">@StatusBadge(geofenceLabel(data.Record.GeofenceState), geofenceTone(data.Record.GeofenceState))</dd>
+				</div>
+				<div>
+					<dt class="t-caption text-ink-2">Terlambat</dt>
+					<dd class="t-body tabular-nums text-ink">{ minutesLabel(data.Record.LateMinutes) }</dd>
+				</div>
+				<div>
+					<dt class="t-caption text-ink-2">Durasi kerja</dt>
+					<dd class="t-body tabular-nums text-ink">{ minutesLabel(ptrIntValue(data.Record.WorkedMinutes)) }</dd>
+				</div>
+			</dl>
+
+			<div class="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+				if data.Record.ClockInSelfieID != nil {
+					<a href={ templ.SafeURL("/files/" + itoa64(*data.Record.ClockInSelfieID)) } target="_blank" rel="noopener">
+						<img src={ "/files/" + itoa64(*data.Record.ClockInSelfieID) } alt="Selfie masuk" class="size-24 rounded-xl border border-line object-cover"></img>
+					</a>
+				}
+				if data.Record.ClockOutSelfieID != nil {
+					<a href={ templ.SafeURL("/files/" + itoa64(*data.Record.ClockOutSelfieID)) } target="_blank" rel="noopener">
+						<img src={ "/files/" + itoa64(*data.Record.ClockOutSelfieID) } alt="Selfie keluar" class="size-24 rounded-xl border border-line object-cover"></img>
+					</a>
+				}
+				for _, flag := range data.Record.AnomalyFlags {
+					@StatusBadge(attendance.FlagLabel(flag), "warning")
+				}
+			</div>
+		</div>
+
+		<form method="post" action={ templ.SafeURL("/attendance/records/" + itoa64(data.Record.ID)) } class="card mt-5 p-5 sm:p-6">
+			@CsrfField(p)
+			<h2 class="t-h2 text-ink">Koreksi Manual</h2>
+			<p class="t-caption mt-1 text-ink-2">
+				Perubahan langsung diterapkan dan tercatat di jejak audit beserta nilai sebelum/sesudah.
+			</p>
+
+			<div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<div>
+					<label for="clock_in_at" class="t-caption mb-1.5 block text-ink-2">Jam masuk</label>
+					<input id="clock_in_at" name="clock_in_at" type="datetime-local" class="input tabular-nums" value={ datetimeLocal(data.Record.ClockInAt) }></input>
+				</div>
+				<div>
+					<label for="clock_out_at" class="t-caption mb-1.5 block text-ink-2">Jam keluar</label>
+					<input id="clock_out_at" name="clock_out_at" type="datetime-local" class="input tabular-nums" value={ datetimeLocal(data.Record.ClockOutAt) }></input>
+				</div>
+				<div>
+					<label for="status" class="t-caption mb-1.5 block text-ink-2">Status</label>
+					<select id="status" name="status" class="input">
+						for _, option := range []string{"present", "late", "leave", "sick", "absent", "holiday", "day_off"} {
+							<option value={ option } { selectedAttr(data.Record.Status == option)... }>{ attendance.StatusLabel(option) }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="late_minutes" class="t-caption mb-1.5 block text-ink-2">Terlambat (menit)</label>
+					<input id="late_minutes" name="late_minutes" class="input tabular-nums" value={ itoa(data.Record.LateMinutes) }></input>
+				</div>
+				<div class="sm:col-span-2">
+					<label for="reason" class="t-caption mb-1.5 block text-ink-2">Alasan koreksi</label>
+					<input id="reason" name="reason" class="input" placeholder="mis. perangkat teknisi rusak, absen dicatat manual"></input>
+				</div>
+				<div class="sm:col-span-2">
+					<label for="note" class="t-caption mb-1.5 block text-ink-2">Catatan pada catatan absensi</label>
+					<input id="note" name="note" class="input" value={ data.Record.Note }></input>
+				</div>
+			</div>
+
+			<div class="mt-5 flex justify-end gap-2">
+				<a href="/attendance/recap" class="btn btn-ghost">Batal</a>
+				<button type="submit" class="btn btn-primary">Simpan Koreksi</button>
+			</div>
+		</form>
+	</div>
+}

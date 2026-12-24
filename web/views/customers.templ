@@ -1,0 +1,605 @@
+package views
+
+import (
+	"axerp/internal/modules/customers"
+)
+
+// CustomersPage is the customer directory.
+templ CustomersPage(p Page, data CustomersPageData) {
+	@Layout(p, customersBody(p, data))
+}
+
+templ customersBody(p Page, data CustomersPageData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Pelanggan</h1>
+				<p class="t-body mt-1 text-ink-2">Database pelanggan beserta data teknis, paket, dan status coverage.</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				<a href="/customers/prospects" class="btn btn-ghost">
+					@Icon("map-pin", "size-4")
+					Prospek ({ itoa(data.Stats.Prospect) })
+				</a>
+				<a href="/customers/packages" class="btn btn-ghost">
+					@Icon("box", "size-4")
+					Paket &amp; Harga
+				</a>
+				if data.CanImport {
+					<a href="/customers/import" class="btn btn-ghost">
+						@Icon("download", "size-4")
+						Impor CSV
+					</a>
+				}
+				if data.CanWrite {
+					<a href="/customers/new" class="btn btn-primary">
+						@Icon("plus", "size-4")
+						Tambah Pelanggan
+					</a>
+				}
+			</div>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+			@recapStat("Total Pelanggan", itoa(data.Stats.Total), "primary")
+			@recapStat("Aktif", itoa(data.Stats.Aktif), "success")
+			@recapStat("Suspend", itoa(data.Stats.Suspend), "danger")
+			@recapStat("Tercover", itoa(data.Stats.Covered), "success")
+			@recapStat("Prospek", itoa(data.Stats.Prospect), "warning")
+		</div>
+
+		<div class="card mt-5 overflow-hidden">
+			<form method="get" action="/customers" class="no-print grid grid-cols-1 items-end gap-3 border-b border-line p-5 sm:grid-cols-2 lg:grid-cols-5">
+				<div class="lg:col-span-2">
+					<label for="q" class="t-caption mb-1.5 block text-ink-2">Cari</label>
+					<div class="relative">
+						<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3">
+							@Icon("search", "size-4")
+						</span>
+						<input id="q" name="q" value={ data.Filter.Search } class="input pl-9" placeholder="Nama, kode, telepon, atau alamat…"></input>
+					</div>
+				</div>
+				<div>
+					<label for="status" class="t-caption mb-1.5 block text-ink-2">Status</label>
+					<select id="status" name="status" class="input">
+						<option value="" { selectedAttr(data.Filter.Status == "")... }>Semua</option>
+						for _, option := range []string{"aktif", "suspend", "berhenti"} {
+							<option value={ option } { selectedAttr(data.Filter.Status == option)... }>{ customers.StatusLabel(option) }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="package" class="t-caption mb-1.5 block text-ink-2">Paket</label>
+					<select id="package" name="package" class="input">
+						<option value="0">Semua</option>
+						for _, pkg := range data.Packages {
+							<option value={ itoa64(pkg.ID) } { selectedAttr(data.Filter.PackageID == pkg.ID)... }>{ pkg.Name }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="coverage" class="t-caption mb-1.5 block text-ink-2">Coverage</label>
+					<select id="coverage" name="coverage" class="input">
+						<option value="" { selectedAttr(data.Filter.Coverage == "")... }>Semua</option>
+						<option value="covered" { selectedAttr(data.Filter.Coverage == "covered")... }>Tercover</option>
+						<option value="prospect" { selectedAttr(data.Filter.Coverage == "prospect")... }>Prospek</option>
+					</select>
+				</div>
+				<div>
+					<label for="registration_paid" class="t-caption mb-1.5 block text-ink-2">Pembayaran registrasi</label>
+					<select id="registration_paid" name="registration_paid" class="input">
+						<option value="" { selectedAttr(data.Filter.RegistrationPaid == "")... }>Semua</option>
+						<option value="yes" { selectedAttr(data.Filter.RegistrationPaid == "yes")... }>Sudah dibayar</option>
+						<option value="no" { selectedAttr(data.Filter.RegistrationPaid == "no")... }>Belum dibayar</option>
+					</select>
+				</div>
+				<div>
+					<label for="registration" class="t-caption mb-1.5 block text-ink-2">Registrasi</label>
+					<select id="registration" name="registration" class="input">
+						<option value="" { selectedAttr(data.Filter.Registration == "")... }>Semua</option>
+						<option value="yes" { selectedAttr(data.Filter.Registration == "yes")... }>Dengan registrasi</option>
+						<option value="no" { selectedAttr(data.Filter.Registration == "no")... }>Tanpa registrasi</option>
+					</select>
+				</div>
+				<div class="flex items-center gap-2 sm:col-span-2 lg:col-span-5">
+					<button type="submit" class="btn btn-primary">
+						@Icon("filter", "size-4")
+						Terapkan
+					</button>
+					<a href="/customers" class="btn btn-ghost">Reset</a>
+					<a href={ templ.SafeURL(customersExportURL(data.Filter)) } class="btn btn-ghost">
+						@Icon("download", "size-4")
+						Ekspor CSV
+					</a>
+					<span class="t-caption ml-auto text-ink-3">{ itoa(data.Pager.Total) } pelanggan</span>
+				</div>
+			</form>
+
+			if len(data.Customers) == 0 {
+				@EmptyState("user-check", "Belum ada pelanggan", "Tambahkan pelanggan pertama atau ubah filter pencarian.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[1020px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Pelanggan</th>
+								<th class="table-th">Kontak</th>
+								<th class="table-th">Paket</th>
+								<th class="table-th">Alamat</th>
+								<th class="table-th">Lokasi</th>
+								<th class="table-th">Coverage</th>
+								<th class="table-th">Status</th>
+								<th class="table-th aksi-col text-right">Aksi</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, c := range data.Customers {
+								<tr class="table-row">
+									<td class="table-td">
+										<div class="flex items-center gap-3">
+											<span class="grid size-9 shrink-0 place-items-center rounded-full bg-primary/15 text-xs font-semibold text-primary">{ initials(c.Name) }</span>
+											<div class="min-w-0">
+												<div class="font-medium text-ink">{ c.Name }</div>
+												<div class="t-caption flex items-center gap-2 text-ink-3">
+													<span>{ c.Code }</span>
+													@StatusBadge(customerRegistrationLabel(&c), customerRegistrationTone(&c))
+												</div>
+											</div>
+										</div>
+									</td>
+									<td class="table-td">
+										<div class="tabular-nums text-ink-2">{ emptyDash(c.Phone) }</div>
+										<div class="t-caption text-ink-3">{ c.Email }</div>
+									</td>
+									<td class="table-td text-ink-2">{ emptyDash(c.PackageName) }</td>
+									<td class="table-td">
+										<div class="text-ink-2">{ emptyDash(c.Address) }</div>
+										<div class="t-caption text-ink-3">
+											if c.Village != "" && c.City != "" {
+												{ c.Village + ", " + c.City }
+											} else {
+												{ c.Village + c.City }
+											}
+										</div>
+									</td>
+									<td class="table-td">
+										if mapsLink(c) != "" {
+											<a href={ templ.SafeURL(mapsLink(c)) } target="_blank" rel="noopener" class="btn btn-ghost py-1!">
+												@Icon("map-pin", "size-3.5")
+												Peta
+											</a>
+										} else {
+											<span class="t-caption text-ink-3">—</span>
+										}
+									</td>
+									<td class="table-td">@StatusBadge(customers.CoverageLabel(c.Coverage), customers.CoverageTone(c.Coverage))</td>
+									<td class="table-td">@StatusBadge(customers.StatusLabel(c.Status), customers.StatusTone(c.Status))</td>
+									<td class="table-td text-right">
+										<a href={ templ.SafeURL("/customers/" + itoa64(c.ID)) } class="btn btn-ghost py-1.5!">Detail</a>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+
+				@Pager(data.Pager, "/customers", data.Query)
+			}
+		</div>
+	</div>
+}
+
+// CustomerFormPage creates or edits a customer, including the permission-gated
+// technical section.
+templ CustomerFormPage(p Page, c *customers.Customer, packages []customers.Package, canTechnical, canWrite bool) {
+	@Layout(p, customerFormBody(p, c, packages, canTechnical, canWrite))
+}
+
+templ customerFormBody(p Page, c *customers.Customer, packages []customers.Package, canTechnical, canWrite bool) {
+	<div class="mx-auto max-w-5xl">
+		<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">{ customerFormTitle(c) }</h1>
+				<p class="t-body mt-1 text-ink-2">
+					if c != nil {
+						{ c.Code }
+						if c.InstalledAt != nil {
+							<span> · terpasang { c.InstalledAt.Format("02 Jan 2006") }</span>
+						}
+					} else {
+						Kode pelanggan dibuat otomatis bila dikosongkan.
+					}
+				</p>
+			</div>
+			<div class="flex items-center gap-2">
+				if c != nil {
+					@StatusBadge(customers.StatusLabel(c.Status), customers.StatusTone(c.Status))
+				}
+				<a href="/customers" class="btn btn-ghost">Kembali</a>
+			</div>
+		</div>
+
+		<form method="post" action={ templ.SafeURL(customerFormAction(c)) } enctype="multipart/form-data" class="space-y-5">
+			@CsrfField(p)
+			<fieldset { disabledAttr(!canWrite)... } class="space-y-5">
+
+			<div class="card p-5 sm:p-6">
+				<h2 class="t-h2 text-ink">Data Pelanggan</h2>
+				<div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+					<div class="lg:col-span-2">
+						<label for="name" class="t-caption mb-1.5 block text-ink-2">Nama pelanggan</label>
+						<input id="name" name="name" class="input" value={ customerName(c) } required></input>
+					</div>
+					<div>
+						<label for="code" class="t-caption mb-1.5 block text-ink-2">Kode <span class="text-ink-3">(opsional)</span></label>
+						<input id="code" name="code" class="input" value={ customerCode(c) } placeholder="otomatis"></input>
+					</div>
+					<div>
+						<label for="phone" class="t-caption mb-1.5 block text-ink-2">No. HP (WhatsApp)</label>
+						<input id="phone" name="phone" class="input" value={ customerPhone(c) } placeholder="08xxxxxxxxxx"></input>
+					</div>
+					<div>
+						<label for="email" class="t-caption mb-1.5 block text-ink-2">Email</label>
+						<input id="email" name="email" type="email" class="input" value={ customerEmail(c) }></input>
+					</div>
+					<div>
+						<label for="status" class="t-caption mb-1.5 block text-ink-2">Status</label>
+						<select id="status" name="status" class="input">
+							for _, option := range []string{"aktif", "suspend", "berhenti"} {
+								<option value={ option } { selectedAttr(customerStatus(c) == option)... }>{ customers.StatusLabel(option) }</option>
+							}
+						</select>
+					</div>
+					<div class="lg:col-span-3">
+						<label for="address" class="t-caption mb-1.5 block text-ink-2">Alamat</label>
+						<input id="address" name="address" class="input" value={ customerAddress(c) } placeholder="Jl. Contoh No. 10 RT 01 RW 02"></input>
+					</div>
+					<div>
+						<label for="village" class="t-caption mb-1.5 block text-ink-2">Desa / Kelurahan</label>
+						<input id="village" name="village" class="input" value={ customerVillage(c) }></input>
+					</div>
+					<div>
+						<label for="city" class="t-caption mb-1.5 block text-ink-2">Kota / Kabupaten</label>
+						<input id="city" name="city" class="input" value={ customerCity(c) }></input>
+					</div>
+					<div>
+						<label for="package_id" class="t-caption mb-1.5 block text-ink-2">Paket</label>
+						<select id="package_id" name="package_id" class="input">
+							<option value="0">—</option>
+							for _, pkg := range packages {
+								<option value={ itoa64(pkg.ID) } { selectedAttr(customerPackageID(c) == pkg.ID)... }>{ packageLabel(pkg) }</option>
+							}
+						</select>
+					</div>
+					<div>
+						<label for="installed_at" class="t-caption mb-1.5 block text-ink-2">Tanggal pemasangan</label>
+						<input id="installed_at" name="installed_at" type="date" class="input tabular-nums" value={ customerInstalledAt(c) }></input>
+					</div>
+					<div class="lg:col-span-3">
+						<label class="flex cursor-pointer items-center gap-2 t-body text-ink">
+							<input type="checkbox" name="with_registration" value="1" { checkedAttr(customerWithRegistration(c))... } class="size-4 rounded border-line accent-primary"></input>
+							Klien menggunakan registrasi (bayar di muka)
+						</label>
+					</div>
+					<div class="lg:col-span-3">
+						<label for="notes" class="t-caption mb-1.5 block text-ink-2">Catatan</label>
+						<input id="notes" name="notes" class="input" value={ customerNotes(c) }></input>
+					</div>
+				</div>
+			</div>
+
+			<div class="card p-5 sm:p-6">
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<div class="flex items-center gap-2">
+						@StatusBadge(customerRegistrationLabel(c), customerRegistrationTone(c))
+						<span class="t-caption text-ink-3">{ customerRegistrationDetail(c) }</span>
+					</div>
+					<div>
+						<h2 class="t-h2 text-ink">Shareloc &amp; Foto Rumah</h2>
+						<p class="t-caption mt-1 text-ink-2">Koordinat dipakai untuk cek coverage di Google Maps dan navigasi teknisi.</p>
+					</div>
+					if c != nil && mapsLink(*c) != "" {
+						<a href={ templ.SafeURL(mapsLink(*c)) } target="_blank" rel="noopener" class="btn btn-ghost">
+							@Icon("map-pin", "size-4")
+							Buka di Google Maps
+						</a>
+					}
+				</div>
+				<div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+					<div>
+						<label for="shareloc_lat" class="t-caption mb-1.5 block text-ink-2">Latitude</label>
+						<input id="shareloc_lat" name="shareloc_lat" class="input tabular-nums" value={ customerLat(c) } placeholder="-6.9147"></input>
+					</div>
+					<div>
+						<label for="shareloc_lng" class="t-caption mb-1.5 block text-ink-2">Longitude</label>
+						<input id="shareloc_lng" name="shareloc_lng" class="input tabular-nums" value={ customerLng(c) } placeholder="107.6098"></input>
+					</div>
+					<div>
+						<label for="shareloc_url" class="t-caption mb-1.5 block text-ink-2">Link shareloc</label>
+						<input id="shareloc_url" name="shareloc_url" class="input" value={ customerShareloc(c) } placeholder="https://maps.app.goo.gl/…"></input>
+					</div>
+					<div class="sm:col-span-2">
+						<label for="attachment" class="t-caption mb-1.5 block text-ink-2">Foto rumah</label>
+						<input id="attachment" name="attachment" type="file" class="input py-2!" accept="image/*"></input>
+					</div>
+					if c != nil && c.HousePhotoID != nil {
+						<div>
+							<span class="t-caption mb-1.5 block text-ink-2">Foto tersimpan</span>
+							<a href={ templ.SafeURL("/files/" + itoa64(*c.HousePhotoID)) } target="_blank" rel="noopener">
+								<img src={ "/files/" + itoa64(*c.HousePhotoID) } alt="Foto rumah" class="h-20 rounded-xl border border-line object-cover"></img>
+							</a>
+						</div>
+					}
+				</div>
+			</div>
+
+			if canTechnical {
+				<div class="card p-5 sm:p-6">
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<div>
+							<h2 class="t-h2 text-ink">Data Teknis &amp; Coverage</h2>
+							<p class="t-caption mt-1 text-ink-2">
+								Terlihat oleh peran yang memiliki izin <span class="font-mono text-[11px]">crm.customer.technical.view</span>.
+							</p>
+						</div>
+						if c != nil {
+							@StatusBadge(customers.CoverageLabel(c.Coverage), customers.CoverageTone(c.Coverage))
+						}
+					</div>
+
+					<div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+						<div>
+							<label for="ip_address" class="t-caption mb-1.5 block text-ink-2">IP Address</label>
+							<input id="ip_address" name="ip_address" class="input tabular-nums" value={ customerIP(c) } placeholder="10.10.10.2"></input>
+						</div>
+						<div>
+							<label for="pppoe_user" class="t-caption mb-1.5 block text-ink-2">PPPoE user</label>
+							<input id="pppoe_user" name="pppoe_user" class="input" value={ customerPPPoEUser(c) }></input>
+						</div>
+						<div>
+							<label for="pppoe_pass" class="t-caption mb-1.5 block text-ink-2">PPPoE password</label>
+							<input id="pppoe_pass" name="pppoe_pass" class="input" value={ customerPPPoEPass(c) }></input>
+						</div>
+						<div>
+							<label for="router" class="t-caption mb-1.5 block text-ink-2">Router</label>
+							<input id="router" name="router" class="input" value={ customerRouter(c) } placeholder="mis. RB750"></input>
+						</div>
+						<div>
+							<label for="modem_sn" class="t-caption mb-1.5 block text-ink-2">SN Modem</label>
+							<input id="modem_sn" name="modem_sn" class="input" value={ customerModemSN(c) }></input>
+						</div>
+						<div>
+							<label for="odp_port" class="t-caption mb-1.5 block text-ink-2">ODP / Port</label>
+							<input id="odp_port" name="odp_port" class="input" value={ customerODPPort(c) } placeholder="mis. ODP-03/2"></input>
+						</div>
+						<div>
+							<label for="coverage" class="t-caption mb-1.5 block text-ink-2">Status coverage</label>
+							<select id="coverage" name="coverage" class="input">
+								<option value="covered" { selectedAttr(customerCoverage(c) == "covered")... }>Tercover</option>
+								<option value="prospect" { selectedAttr(customerCoverage(c) == "prospect")... }>Prospek (belum tercover)</option>
+							</select>
+						</div>
+						<div class="sm:col-span-2">
+							<label for="coverage_note" class="t-caption mb-1.5 block text-ink-2">Catatan coverage</label>
+							<input id="coverage_note" name="coverage_note" class="input" value={ customerCoverageNoteText(c) } placeholder="mis. dicek via Google Maps, ODP terdekat 180 m"></input>
+						</div>
+					</div>
+
+					if c != nil {
+						<p class="t-caption mt-3 text-ink-3">{ customerCoverageNote(*c) }</p>
+					}
+				</div>
+			}
+
+			<div class="flex flex-wrap items-center justify-end gap-2">
+				<a href="/customers" class="btn btn-ghost">Batal</a>
+				if canWrite {
+					<button type="submit" class="btn btn-primary">Simpan Pelanggan</button>
+				}
+			</div>
+			</fieldset>
+		</form>
+
+		if c != nil && p.Can("crm.customer.write") {
+			<div class="card mt-5 p-5 sm:p-6">
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<div>
+						<h2 class="t-h2 text-ink">Arsipkan Pelanggan</h2>
+						<p class="t-caption mt-1 text-ink-2">Pelanggan hilang dari daftar aktif; riwayat tiket dan pembayaran tetap tersimpan.</p>
+					</div>
+					<form method="post" action={ templ.SafeURL("/customers/" + itoa64(c.ID) + "/archive") } onsubmit="return confirm('Arsipkan pelanggan ini?')">
+						@CsrfField(p)
+						<button type="submit" class="btn btn-ghost text-danger">Arsipkan</button>
+					</form>
+				</div>
+			</div>
+		}
+	</div>
+}
+
+// CustomerPackagesPage manages the internet package list.
+templ CustomerPackagesPage(p Page, packages []customers.Package) {
+	@Layout(p, customerPackagesBody(p, packages))
+}
+
+templ customerPackagesBody(p Page, packages []customers.Package) {
+	<div class="mx-auto max-w-4xl">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Paket Internet</h1>
+				<p class="t-body mt-1 text-ink-2">Dipakai saat mendaftarkan pelanggan dan pada Sales Order.</p>
+			</div>
+			<a href="/customers" class="btn btn-ghost">Ke Daftar Pelanggan</a>
+		</div>
+
+		<section class="card p-5">
+			<h2 class="t-h2 text-ink">Tambah Paket</h2>
+			<form method="post" action="/customers/packages" class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-4">
+				@CsrfField(p)
+				<div class="sm:col-span-2">
+					<label for="pkg_name" class="t-caption mb-1.5 block text-ink-2">Nama paket</label>
+					<input id="pkg_name" name="name" class="input" placeholder="mis. Home 20 Mbps" required></input>
+				</div>
+				<div>
+					<label for="pkg_speed" class="t-caption mb-1.5 block text-ink-2">Kecepatan (Mbps)</label>
+					<input id="pkg_speed" name="speed_mbps" class="input tabular-nums" placeholder="20"></input>
+				</div>
+				<div>
+					<label for="pkg_price" class="t-caption mb-1.5 block text-ink-2">Harga / bulan (Rp)</label>
+					<input id="pkg_price" name="monthly_price" class="input tabular-nums" placeholder="250000"></input>
+				</div>
+				<div class="sm:col-span-3">
+					<label for="pkg_notes" class="t-caption mb-1.5 block text-ink-2">Catatan</label>
+					<input id="pkg_notes" name="notes" class="input" placeholder="opsional"></input>
+				</div>
+				<div class="flex items-end">
+					<button type="submit" class="btn btn-primary w-full">Simpan Paket</button>
+				</div>
+			</form>
+		</section>
+
+		<section class="card mt-5 overflow-hidden">
+			<div class="border-b border-line p-5">
+				<h2 class="t-h2 text-ink">Daftar Paket</h2>
+			</div>
+			if len(packages) == 0 {
+				<p class="t-body p-5 text-ink-2">Belum ada paket.</p>
+			} else {
+				<div class="divide-y divide-line">
+					for _, pkg := range packages {
+						<form method="post" action="/customers/packages" class="grid grid-cols-1 items-end gap-3 p-5 sm:grid-cols-6">
+							@CsrfField(p)
+							<input type="hidden" name="id" value={ itoa64(pkg.ID) }></input>
+							<div class="sm:col-span-2">
+								<label for={ "pkg_name_" + itoa64(pkg.ID) } class="t-caption mb-1.5 block text-ink-2">Nama</label>
+								<input id={ "pkg_name_" + itoa64(pkg.ID) } name="name" class="input" value={ pkg.Name }></input>
+							</div>
+							<div>
+								<label for={ "pkg_speed_" + itoa64(pkg.ID) } class="t-caption mb-1.5 block text-ink-2">Mbps</label>
+								<input id={ "pkg_speed_" + itoa64(pkg.ID) } name="speed_mbps" class="input tabular-nums" value={ itoaPtr(pkg.SpeedMbps) }></input>
+							</div>
+							<div>
+								<label for={ "pkg_price_" + itoa64(pkg.ID) } class="t-caption mb-1.5 block text-ink-2">Harga</label>
+								<input id={ "pkg_price_" + itoa64(pkg.ID) } name="monthly_price" class="input tabular-nums" value={ itoa64(pkg.MonthlyPrice) }></input>
+							</div>
+							<div class="t-caption text-ink-2">
+								{ itoa(pkg.Customers) } pelanggan
+								<label class="mt-1 flex cursor-pointer items-center gap-2">
+									<input type="checkbox" name="active" value="1" { checkedAttr(pkg.Active)... } class="size-4 rounded border-line accent-primary"></input>
+									Aktif
+								</label>
+							</div>
+							<div class="flex items-center gap-2">
+								<button type="submit" class="btn btn-ghost py-1.5!">Simpan</button>
+								<button type="submit" formaction={ templ.SafeURL("/customers/packages/" + itoa64(pkg.ID) + "/delete") } class="btn btn-ghost py-1.5! text-danger" onclick="return confirm('Hapus paket ini?')">Hapus</button>
+							</div>
+						</form>
+					}
+				</div>
+			}
+		</section>
+	</div>
+}
+
+// CustomerProspectsPage lists the not-covered leads.
+templ CustomerProspectsPage(p Page, prospects []customers.Prospect) {
+	@Layout(p, customerProspectsBody(p, prospects))
+}
+
+templ customerProspectsBody(p Page, prospects []customers.Prospect) {
+	<div class="mx-auto max-w-5xl">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Prospek</h1>
+				<p class="t-body mt-1 text-ink-2">Calon pelanggan yang belum tercover jaringan — bahan ekspansi.</p>
+			</div>
+			<a href="/customers" class="btn btn-ghost">Ke Daftar Pelanggan</a>
+		</div>
+
+		<section class="card p-5">
+			<h2 class="t-h2 text-ink">Tambah Prospek</h2>
+			<form method="post" action="/customers/prospects" class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+				@CsrfField(p)
+				<div>
+					<label for="pr_name" class="t-caption mb-1.5 block text-ink-2">Nama</label>
+					<input id="pr_name" name="name" class="input" required></input>
+				</div>
+				<div>
+					<label for="pr_phone" class="t-caption mb-1.5 block text-ink-2">Telepon</label>
+					<input id="pr_phone" name="phone" class="input"></input>
+				</div>
+				<div>
+					<label for="pr_follow" class="t-caption mb-1.5 block text-ink-2">Tindak lanjut</label>
+					<select id="pr_follow" name="follow_up" class="input">
+						for _, option := range []string{"baru", "dihubungi", "tertarik", "batal"} {
+							<option value={ option }>{ customers.FollowUpLabel(option) }</option>
+						}
+					</select>
+				</div>
+				<div class="sm:col-span-2">
+					<label for="pr_address" class="t-caption mb-1.5 block text-ink-2">Alamat</label>
+					<input id="pr_address" name="address" class="input"></input>
+				</div>
+				<div>
+					<label for="pr_shareloc" class="t-caption mb-1.5 block text-ink-2">Link shareloc</label>
+					<input id="pr_shareloc" name="shareloc_url" class="input"></input>
+				</div>
+				<div class="sm:col-span-3">
+					<label for="pr_reason" class="t-caption mb-1.5 block text-ink-2">Alasan belum tercover</label>
+					<input id="pr_reason" name="reason" class="input" placeholder="mis. ODP terdekat 400 m, menunggu penarikan kabel"></input>
+				</div>
+				<div class="sm:col-span-3">
+					<label for="pr_notes" class="t-caption mb-1.5 block text-ink-2">Catatan</label>
+					<input id="pr_notes" name="notes" class="input"></input>
+				</div>
+				<div class="sm:col-span-3">
+					<button type="submit" class="btn btn-primary">Simpan Prospek</button>
+				</div>
+			</form>
+		</section>
+
+		<section class="card mt-5 overflow-hidden">
+			<div class="border-b border-line p-5">
+				<h2 class="t-h2 text-ink">Daftar Prospek</h2>
+			</div>
+			if len(prospects) == 0 {
+				<p class="t-body p-5 text-ink-2">Belum ada prospek.</p>
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[820px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Nama</th>
+								<th class="table-th">Kontak</th>
+								<th class="table-th">Alamat</th>
+								<th class="table-th">Alasan</th>
+								<th class="table-th">Tindak lanjut</th>
+								<th class="table-th aksi-col text-right">Aksi</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, pr := range prospects {
+								<tr class="table-row">
+									<td class="table-td font-medium text-ink">{ pr.Name }</td>
+									<td class="table-td tabular-nums text-ink-2">{ emptyDash(pr.Phone) }</td>
+									<td class="table-td text-ink-2">{ emptyDash(prospectAddress(pr)) }</td>
+									<td class="table-td text-ink-2">{ emptyDash(pr.Reason) }</td>
+									<td class="table-td">@StatusBadge(customers.FollowUpLabel(pr.FollowUp), customers.FollowUpTone(pr.FollowUp))</td>
+									<td class="table-td">
+										<div class="flex items-center justify-end gap-2">
+											<a href={ templ.SafeURL(prospectOrderURL(pr)) } class="btn btn-ghost py-1! text-primary">Buat Order</a>
+											<form method="post" action={ templ.SafeURL("/customers/prospects/" + itoa64(pr.ID) + "/delete") } onsubmit="return confirm('Hapus prospek ini?')">
+												@CsrfField(p)
+												<button type="submit" class="btn btn-ghost py-1! text-danger">Hapus</button>
+											</form>
+										</div>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</section>
+	</div>
+}

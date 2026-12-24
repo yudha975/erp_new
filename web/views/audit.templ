@@ -1,0 +1,75 @@
+package views
+
+import (
+	"net/url"
+
+	"axerp/internal/modules/identity"
+)
+
+// AuditPageView is the audit trail with search and pagination.
+templ AuditPageView(p Page, rows []identity.AuditRow, search string, page int, pages int, total int) {
+	@Layout(p, auditBody(p, rows, search, page, pages, total))
+}
+
+templ auditBody(p Page, rows []identity.AuditRow, search string, page int, pages int, total int) {
+	<div>
+		<div class="mb-6">
+			<h1 class="t-h1 text-ink">Jejak Audit</h1>
+			<p class="t-body mt-1 text-ink-2">Setiap perubahan kritis tercatat: siapa, kapan, apa yang berubah.</p>
+		</div>
+
+		<div class="card overflow-hidden">
+			<form method="get" action="/audit-log" class="no-print flex flex-wrap items-center gap-3 border-b border-line p-5">
+				<div class="relative min-w-[240px] flex-1">
+					<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3">
+						@Icon("search", "size-4")
+					</span>
+					<input type="search" name="q" value={ search } class="input pl-9" placeholder="Cari aksi, entitas, aktor, atau ringkasan…"></input>
+				</div>
+				<button type="submit" class="btn btn-ghost">
+					@Icon("filter", "size-4")
+					Cari
+				</button>
+			</form>
+
+			if len(rows) == 0 {
+				@EmptyState("clipboard-list", "Belum ada catatan", "Aktivitas perubahan akan muncul di sini setelah ada aksi yang tercatat.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[860px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Waktu</th>
+								<th class="table-th">Aktor</th>
+								<th class="table-th aksi-col">Aksi</th>
+								<th class="table-th">Entitas</th>
+								<th class="table-th">Ringkasan</th>
+								<th class="table-th">IP</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, row := range rows {
+								<tr class="table-row">
+									<td class="table-td whitespace-nowrap tabular-nums text-ink-2">{ FormatTime(row.CreatedAt) }</td>
+									<td class="table-td font-medium">{ row.ActorName }</td>
+									<td class="table-td">
+										<span class="rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[12px] text-ink-2">{ row.Action }</span>
+									</td>
+									<td class="table-td text-ink-2">
+										{ row.EntityType }
+										if row.EntityID != "" {
+											<span class="text-ink-3"> #{ row.EntityID }</span>
+										}
+									</td>
+									<td class="table-td">{ row.Summary }</td>
+									<td class="table-td tabular-nums text-ink-3">{ row.IP }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				@Pagination("/audit-log?q="+url.QueryEscape(search), page, pages, total)
+			}
+		</div>
+	</div>
+}

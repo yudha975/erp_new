@@ -1,0 +1,398 @@
+package views
+
+import (
+	"axerp/internal/modules/customers"
+	"axerp/internal/modules/tickets"
+)
+
+// TicketsPage is the helpdesk queue with the unclaimed filter.
+templ TicketsPage(p Page, data TicketsPageData) {
+	@Layout(p, ticketsBody(p, data))
+}
+
+templ ticketsBody(p Page, data TicketsPageData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Tiket</h1>
+				<p class="t-body mt-1 text-ink-2">
+					Laporan perbaikan dan pemasangan baru. { itoa(unresolvedCount(data.Stats)) } tiket belum selesai.
+				</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				if p.Can("sys.settings.view") {
+					<a href="/settings/whatsapp" class="btn btn-ghost">
+						@Icon("message-circle", "size-4")
+						WhatsApp
+					</a>
+				}
+				if data.CanManage {
+					<a href="/tickets/new" class="btn btn-primary">
+						@Icon("plus", "size-4")
+						Buat Tiket
+					</a>
+				}
+			</div>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+			@recapStat("Open", itoa(data.Stats.Open), "warning")
+			@recapStat("In Progress", itoa(data.Stats.InProgress), "primary")
+			@recapStat("Belum Diklaim", itoa(data.Stats.Unclaimed), "danger")
+			@recapStat("Selesai Hari Ini", itoa(data.Stats.DoneToday), "success")
+		</div>
+
+		<div class="card mt-5 overflow-hidden">
+			<form method="get" action="/tickets" class="no-print grid grid-cols-1 items-end gap-3 border-b border-line p-5 sm:grid-cols-2 lg:grid-cols-5">
+				<div class="lg:col-span-2">
+					<label for="q" class="t-caption mb-1.5 block text-ink-2">Cari</label>
+					<div class="relative">
+						<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3">
+							@Icon("search", "size-4")
+						</span>
+						<input id="q" name="q" value={ data.Filter.Search } class="input pl-9" placeholder="No. tiket, judul, pelanggan…"></input>
+					</div>
+				</div>
+				<div>
+					<label for="status" class="t-caption mb-1.5 block text-ink-2">Status</label>
+					<select id="status" name="status" class="input">
+						<option value="" { selectedAttr(data.Filter.Status == "")... }>Semua</option>
+						for _, option := range []string{"open", "in_progress", "done", "cancelled"} {
+							<option value={ option } { selectedAttr(data.Filter.Status == option)... }>{ tickets.StatusLabel(option) }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="type" class="t-caption mb-1.5 block text-ink-2">Tipe</label>
+					<select id="type" name="type" class="input">
+						<option value="" { selectedAttr(data.Filter.Type == "")... }>Semua</option>
+						for _, option := range []string{"perbaikan", "psb", "lainnya"} {
+							<option value={ option } { selectedAttr(data.Filter.Type == option)... }>{ tickets.TypeLabel(option) }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="priority" class="t-caption mb-1.5 block text-ink-2">Prioritas</label>
+					<select id="priority" name="priority" class="input">
+						<option value="" { selectedAttr(data.Filter.Priority == "")... }>Semua</option>
+						for _, option := range []string{"urgent", "high", "normal", "low"} {
+							<option value={ option } { selectedAttr(data.Filter.Priority == option)... }>{ tickets.PriorityLabel(option) }</option>
+						}
+					</select>
+				</div>
+				<div class="flex flex-wrap items-center gap-4 sm:col-span-2 lg:col-span-5">
+					<label class="flex cursor-pointer items-center gap-2 t-body text-ink">
+						<input type="checkbox" name="unclaimed" value="1" { checkedAttr(data.Filter.UnclaimedOnly)... } class="size-4 rounded border-line accent-primary"></input>
+						Hanya yang belum diklaim
+					</label>
+					<label class="flex cursor-pointer items-center gap-2 t-body text-ink">
+						<input type="checkbox" name="mine" value="1" { checkedAttr(data.MineOnly)... } class="size-4 rounded border-line accent-primary"></input>
+						Tiket saya
+					</label>
+					<button type="submit" class="btn btn-primary">
+						@Icon("filter", "size-4")
+						Terapkan
+					</button>
+					<a href="/tickets" class="btn btn-ghost">Reset</a>
+				</div>
+			</form>
+
+			if len(data.Tickets) == 0 {
+				@EmptyState("ticket", "Tidak ada tiket", "Belum ada tiket yang cocok dengan filter ini.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[1060px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">No. Tiket</th>
+								<th class="table-th">Pelanggan</th>
+								<th class="table-th">Keluhan</th>
+								<th class="table-th">Tipe</th>
+								<th class="table-th">Prioritas</th>
+								<th class="table-th">Teknisi</th>
+								<th class="table-th">Status</th>
+								<th class="table-th">Dibuat</th>
+								<th class="table-th aksi-col text-right">Aksi</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, t := range data.Tickets {
+								<tr class="table-row">
+									<td class="table-td font-medium text-ink">{ t.Number }</td>
+									<td class="table-td">
+										if t.CustomerID != nil {
+											<a href={ templ.SafeURL(customerURL(t.CustomerID)) } class="text-primary">{ t.CustomerName }</a>
+										} else {
+											<span class="text-ink-2">{ t.CustomerName }</span>
+										}
+										<div class="t-caption text-ink-3">{ t.CustomerPhone }</div>
+									</td>
+									<td class="table-td">
+										<div class="text-ink">{ t.Title }</div>
+										<div class="t-caption text-ink-3">{ t.CustomerAddr }</div>
+									</td>
+									<td class="table-td text-ink-2">{ tickets.TypeLabel(t.Type) }</td>
+									<td class="table-td">@StatusBadge(tickets.PriorityLabel(t.Priority), tickets.PriorityTone(t.Priority))</td>
+									<td class="table-td text-ink-2">{ ticketClaimLabel(t) }</td>
+									<td class="table-td">@StatusBadge(tickets.StatusLabel(t.Status), tickets.StatusTone(t.Status))</td>
+									<td class="table-td whitespace-nowrap tabular-nums text-ink-3">{ ticketAge(t) }</td>
+									<td class="table-td text-right">
+										<a href={ templ.SafeURL(ticketURL(t.ID)) } class="btn btn-ghost py-1.5!">Detail</a>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+					@Pager(data.Pager, "/tickets", data.Query)
+			}
+		</div>
+	</div>
+}
+
+// TicketFormPage creates a ticket with customer autocomplete.
+templ TicketFormPage(p Page, selected *customers.Customer) {
+	@Layout(p, ticketFormBody(p, selected))
+}
+
+templ ticketFormBody(p Page, selected *customers.Customer) {
+	<div class="mx-auto max-w-3xl">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Tiket Baru</h1>
+				<p class="t-body mt-1 text-ink-2">
+					Data pelanggan tersimpan di tiket apa adanya, sehingga teknisi tetap melihat alamat saat tiket dibuat.
+				</p>
+			</div>
+			<a href="/tickets" class="btn btn-ghost">Kembali</a>
+		</div>
+
+		<form method="post" action="/tickets" enctype="multipart/form-data" class="card space-y-4 p-5 sm:p-6" x-data="customerPicker" data-selected={ customerPickerJSON(selected) }>
+			@CsrfField(p)
+			<div>
+				<label for="customer_search" class="t-caption mb-1.5 block text-ink-2">Cari pelanggan</label>
+				<input id="customer_search" class="input" placeholder="Ketik nama, kode, atau nomor HP…" x-model="term" @input.debounce.300ms="search()" autocomplete="off"></input>
+				<input type="hidden" name="customer_id" :value="selected ? selected.id : ''"></input>
+
+				<div x-show="results.length > 0" x-cloak class="mt-3 overflow-hidden rounded-xl border border-line">
+					<template x-for="hit in results" :key="hit.id">
+						<button type="button" class="flex w-full flex-col items-start gap-0.5 border-b border-line p-3 text-left last:border-0 hover:bg-surface-2" @click="choose(hit)">
+							<span class="t-body text-ink" x-text="hit.name + ' · ' + hit.code"></span>
+							<span class="t-caption text-ink-3" x-text="hit.address + ' · ' + hit.phone"></span>
+						</button>
+					</template>
+				</div>
+
+				<div x-show="selected" x-cloak class="mt-3 flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5">
+					<div>
+						<div class="t-body text-ink" x-text="selected ? selected.name : ''"></div>
+						<div class="t-caption text-ink-2" x-text="selected ? selected.address : ''"></div>
+					</div>
+					<button type="button" class="btn btn-ghost py-1!" @click="clear()">Ganti</button>
+				</div>
+			</div>
+
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+				<div>
+					<label for="type" class="t-caption mb-1.5 block text-ink-2">Tipe</label>
+					<select id="type" name="type" class="input">
+						<option value="perbaikan">Perbaikan</option>
+						<option value="psb">PSB (pemasangan baru)</option>
+						<option value="lainnya">Lainnya</option>
+					</select>
+				</div>
+				<div>
+					<label for="priority" class="t-caption mb-1.5 block text-ink-2">Prioritas</label>
+					<select id="priority" name="priority" class="input">
+						<option value="normal">Normal</option>
+						<option value="high">Tinggi</option>
+						<option value="urgent">Mendesak</option>
+						<option value="low">Rendah</option>
+					</select>
+				</div>
+				<div>
+					<label for="attachment" class="t-caption mb-1.5 block text-ink-2">Foto (opsional)</label>
+					<input id="attachment" name="attachment" type="file" class="input py-2!" accept="image/*"></input>
+				</div>
+			</div>
+
+			<div>
+				<label for="title" class="t-caption mb-1.5 block text-ink-2">Judul keluhan</label>
+				<input id="title" name="title" class="input" placeholder="mis. Internet mati sejak pagi" required></input>
+			</div>
+			<div>
+				<label for="description" class="t-caption mb-1.5 block text-ink-2">Keterangan</label>
+				<textarea id="description" name="description" rows="3" class="input" placeholder="Detail keluhan, kondisi di lokasi, atau permintaan pelanggan"></textarea>
+			</div>
+
+			<div class="flex flex-wrap items-center justify-end gap-2">
+				<a href="/tickets" class="btn btn-ghost">Batal</a>
+				<button type="submit" class="btn btn-primary">Simpan &amp; Kirim Notifikasi</button>
+			</div>
+		</form>
+	</div>
+}
+
+// TicketDetailPage is the working screen for a technician/CS.
+templ TicketDetailPage(p Page, t tickets.Ticket, timeline []tickets.LogEntry, actions TicketActions) {
+	@Layout(p, ticketDetailBody(p, t, timeline, actions))
+}
+
+templ ticketDetailBody(p Page, t tickets.Ticket, timeline []tickets.LogEntry, actions TicketActions) {
+	<div class="mx-auto max-w-5xl">
+		<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+			<div>
+				<div class="flex flex-wrap items-center gap-2">
+					<h1 class="t-h1 text-ink">{ t.Number }</h1>
+					@StatusBadge(tickets.StatusLabel(t.Status), tickets.StatusTone(t.Status))
+					@StatusBadge(tickets.PriorityLabel(t.Priority), tickets.PriorityTone(t.Priority))
+				</div>
+				<p class="t-body mt-1 text-ink-2">
+					{ tickets.TypeLabel(t.Type) } · dibuat { t.CreatedAt.In(jakarta()).Format("02 Jan 2006 15:04") } oleh { t.CreatedByName }
+					if t.ClaimedByName != "" {
+						<span> · teknisi { t.ClaimedByName }</span>
+					}
+				</p>
+			</div>
+			<a href="/tickets" class="btn btn-ghost">Kembali</a>
+		</div>
+
+		<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+			<div class="space-y-5 lg:col-span-2">
+				<div class="card p-5 sm:p-6">
+					<h2 class="t-h2 text-ink">{ t.Title }</h2>
+					if t.Description != "" {
+						<p class="t-body mt-2 whitespace-pre-line text-ink-2">{ t.Description }</p>
+					}
+
+					<dl class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+						<div>
+							<dt class="t-caption text-ink-2">Pelanggan</dt>
+							<dd class="t-body text-ink">
+								if t.CustomerID != nil {
+									<a href={ templ.SafeURL(customerURL(t.CustomerID)) } class="text-primary">{ t.CustomerName }</a>
+								} else {
+									{ t.CustomerName }
+								}
+							</dd>
+						</div>
+						<div>
+							<dt class="t-caption text-ink-2">Telepon</dt>
+							<dd class="t-body tabular-nums text-ink">{ emptyDash(t.CustomerPhone) }</dd>
+						</div>
+						<div class="sm:col-span-2">
+							<dt class="t-caption text-ink-2">Alamat saat tiket dibuat</dt>
+							<dd class="t-body text-ink">{ emptyDash(t.CustomerAddr) }</dd>
+						</div>
+						if ticketLocationURL(t) != "" {
+							<div class="sm:col-span-2">
+								<a href={ templ.SafeURL(ticketLocationURL(t)) } target="_blank" rel="noopener" class="btn btn-ghost">
+									@Icon("map-pin", "size-4")
+									Buka lokasi di Google Maps
+								</a>
+							</div>
+						}
+						if t.Resolution != "" {
+							<div class="sm:col-span-2">
+								<dt class="t-caption text-ink-2">Penyelesaian</dt>
+								<dd class="t-body text-ink">{ t.Resolution }</dd>
+							</div>
+						}
+						if t.FeeAmount > 0 {
+							<div>
+								<dt class="t-caption text-ink-2">Fee teknisi</dt>
+								<dd class="t-body tabular-nums text-ink">{ ticketFeeLabel(t) }</dd>
+							</div>
+						}
+					</dl>
+				</div>
+
+				if t.Status == "open" && actions.CanClaim {
+					<form method="post" action={ templ.SafeURL(ticketURL(t.ID) + "/claim") } class="card p-5">
+						@CsrfField(p)
+						<div class="flex flex-wrap items-center justify-between gap-3">
+							<div>
+								<h2 class="t-h2 text-ink">Klaim Tiket</h2>
+								<p class="t-caption mt-1 text-ink-2">Ambil tiket ini untuk dikerjakan. Status berubah menjadi In Progress.</p>
+							</div>
+							<button type="submit" class="btn btn-primary">Klaim Sekarang</button>
+						</div>
+					</form>
+				}
+
+				if t.Status == "in_progress" && (actions.IsMine || actions.CanManage) {
+					<form method="post" action={ templ.SafeURL(ticketURL(t.ID) + "/done") } enctype="multipart/form-data" class="card space-y-3 p-5">
+						@CsrfField(p)
+						<h2 class="t-h2 text-ink">Selesaikan Tiket</h2>
+						<div>
+							<label for="resolution_note" class="t-caption mb-1.5 block text-ink-2">Keterangan penyelesaian</label>
+							<textarea id="resolution_note" name="resolution_note" rows="3" class="input" placeholder="mis. kabel drop diganti, sinyal normal -21 dBm" required></textarea>
+						</div>
+						<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+							<div>
+								<label for="fee_amount" class="t-caption mb-1.5 block text-ink-2">Fee teknisi (opsional)</label>
+								<input id="fee_amount" name="fee_amount" class="input tabular-nums" placeholder="0"></input>
+							</div>
+							<div>
+								<label for="attachment_done" class="t-caption mb-1.5 block text-ink-2">Foto bukti</label>
+								<input id="attachment_done" name="attachment" type="file" class="input py-2!" accept="image/*"></input>
+							</div>
+						</div>
+						<p class="t-caption text-ink-3">Fee yang diisi otomatis masuk ke daftar pembayaran freelance pada payroll periode ini.</p>
+						<button type="submit" class="btn btn-primary">Tandai Selesai</button>
+					</form>
+				}
+
+				<form method="post" action={ templ.SafeURL(ticketURL(t.ID) + "/comment") } enctype="multipart/form-data" class="card space-y-3 p-5">
+					@CsrfField(p)
+					<h2 class="t-h2 text-ink">Tambah Catatan</h2>
+					<div>
+						<label for="note" class="t-caption mb-1.5 block text-ink-2">Catatan / foto</label>
+						<input id="note" name="note" class="input" placeholder="mis. pelanggan minta dikunjungi setelah jam 15:00"></input>
+					</div>
+					<input name="attachment" type="file" class="input py-2!" accept="image/*"></input>
+					<button type="submit" class="btn btn-ghost">Kirim Catatan</button>
+				</form>
+			</div>
+
+			<div class="space-y-5">
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Riwayat</h2>
+					<div class="mt-4 space-y-3">
+						for _, entry := range timeline {
+							<div class="flex items-start gap-3">
+								<span class="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">{ initials(entry.ActorName) }</span>
+								<div class="min-w-0">
+									<div class="t-body text-ink">{ tickets.ActionLabel(entry.Action) }</div>
+									<div class="t-caption text-ink-3">
+										{ entry.ActorName } · { entry.CreatedAt.In(jakarta()).Format("02 Jan 15:04") }
+									</div>
+									if entry.Note != "" {
+										<p class="t-caption mt-1 rounded-lg bg-surface-2 p-2 text-ink-2">{ entry.Note }</p>
+									}
+									if entry.FileID != nil {
+										<a href={ templ.SafeURL("/files/" + itoa64(*entry.FileID)) } target="_blank" rel="noopener" class="mt-1 inline-block">
+											<img src={ "/files/" + itoa64(*entry.FileID) } alt="Foto tiket" class="h-24 rounded-lg border border-line object-cover"></img>
+										</a>
+									}
+								</div>
+							</div>
+						}
+					</div>
+				</div>
+
+				if actions.CanManage && (t.Status == "open" || t.Status == "in_progress") {
+					<form method="post" action={ templ.SafeURL(ticketURL(t.ID) + "/cancel") } class="card space-y-3 p-5" onsubmit="return confirm('Batalkan tiket ini?')">
+						@CsrfField(p)
+						<h2 class="t-h2 text-ink">Batalkan Tiket</h2>
+						<div>
+							<label for="cancel_note" class="t-caption mb-1.5 block text-ink-2">Alasan</label>
+							<input id="cancel_note" name="note" class="input" placeholder="mis. pelanggan membatalkan permintaan" required></input>
+						</div>
+						<button type="submit" class="btn btn-ghost text-danger">Batalkan Tiket</button>
+					</form>
+				}
+			</div>
+		</div>
+	</div>
+}

@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Build output
+web/dist/
+bin/
+
+# Generated templ code
+*_templ.go
+
+# Local env & storage
+.env
+storage/
+
+# OS
+.DS_Store
+
+# Database dumps and archived uploads (scripts/backup.sh)
+backups/

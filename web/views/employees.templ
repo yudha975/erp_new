@@ -1,0 +1,355 @@
+package views
+
+import (
+	"axerp/internal/platform/pagination"
+	"net/url"
+
+	"axerp/internal/modules/hr"
+	"axerp/internal/modules/identity"
+)
+
+// EmployeesPage is the employee directory.
+templ EmployeesPage(p Page, employees []hr.Employee, departments []hr.Department, filter hr.EmployeeFilter, canManage bool, pager pagination.Params, query url.Values) {
+	@Layout(p, employeesBody(p, employees, departments, filter, canManage, pager, query))
+}
+
+templ employeesBody(p Page, employees []hr.Employee, departments []hr.Department, filter hr.EmployeeFilter, canManage bool, pager pagination.Params, query url.Values) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Karyawan</h1>
+				<p class="t-body mt-1 text-ink-2">Data kepegawaian, penugasan shift, dan dasar perhitungan payroll.</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				if p.Can("hr.shift.manage") {
+					<a href="/hr/master" class="btn btn-ghost">
+						@Icon("settings", "size-4")
+						Data Master
+					</a>
+				}
+				<a href={ templ.SafeURL(employeesExportURL(filter)) } class="btn btn-ghost">
+					@Icon("download", "size-4")
+					Ekspor CSV
+				</a>
+				if canManage {
+					<a href="/employees/new" class="btn btn-primary">
+						@Icon("plus", "size-4")
+						Tambah Karyawan
+					</a>
+				}
+			</div>
+		</div>
+
+		<div class="card overflow-hidden">
+			<form method="get" action="/employees" class="no-print grid grid-cols-1 items-end gap-3 border-b border-line p-5 sm:grid-cols-2 lg:grid-cols-5">
+				<div class="lg:col-span-2">
+					<label for="q" class="t-caption mb-1.5 block text-ink-2">Cari</label>
+					<div class="relative">
+						<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3">
+							@Icon("search", "size-4")
+						</span>
+						<input id="q" name="q" value={ filter.Search } class="input pl-9" placeholder="Nama, nomor karyawan, atau telepon…"></input>
+					</div>
+				</div>
+				<div>
+					<label for="dept" class="t-caption mb-1.5 block text-ink-2">Departemen</label>
+					<select id="dept" name="dept" class="input">
+						<option value="0">Semua</option>
+						for _, d := range departments {
+							<option value={ itoa64(d.ID) } { selectedAttr(filter.DepartmentID == d.ID)... }>{ d.Name }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="status" class="t-caption mb-1.5 block text-ink-2">Status</label>
+					<select id="status" name="status" class="input">
+						<option value="" { selectedAttr(filter.Status == "")... }>Semua</option>
+						<option value="active" { selectedAttr(filter.Status == "active")... }>Aktif</option>
+						<option value="inactive" { selectedAttr(filter.Status == "inactive")... }>Nonaktif</option>
+						<option value="resigned" { selectedAttr(filter.Status == "resigned")... }>Resign</option>
+					</select>
+				</div>
+				<div>
+					<label for="type" class="t-caption mb-1.5 block text-ink-2">Tipe</label>
+					<select id="type" name="type" class="input">
+						<option value="" { selectedAttr(filter.Type == "")... }>Semua</option>
+						<option value="permanent" { selectedAttr(filter.Type == "permanent")... }>Tetap</option>
+						<option value="contract" { selectedAttr(filter.Type == "contract")... }>Kontrak</option>
+						<option value="freelance" { selectedAttr(filter.Type == "freelance")... }>Freelance</option>
+						<option value="intern" { selectedAttr(filter.Type == "intern")... }>Magang</option>
+					</select>
+				</div>
+				<div class="flex items-center gap-2 lg:col-span-5">
+					<button type="submit" class="btn btn-primary">
+						@Icon("filter", "size-4")
+						Terapkan
+					</button>
+					<a href="/employees" class="btn btn-ghost">Reset</a>
+				</div>
+			</form>
+
+			if len(employees) == 0 {
+				@EmptyState("users", "Belum ada karyawan", "Tambahkan karyawan pertama atau ubah filter pencarian.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[900px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Karyawan</th>
+								<th class="table-th">Jabatan</th>
+								<th class="table-th">Departemen</th>
+								<th class="table-th">Tipe</th>
+								<th class="table-th">Shift</th>
+								<th class="table-th">Bergabung</th>
+								<th class="table-th">Status</th>
+								<th class="table-th aksi-col text-right">Aksi</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, e := range employees {
+								<tr class="table-row">
+									<td class="table-td">
+										<div class="flex items-center gap-3">
+											<span class="grid size-9 shrink-0 place-items-center rounded-full bg-primary/15 text-xs font-semibold text-primary">{ initials(e.Name) }</span>
+											<div class="min-w-0">
+												<div class="font-medium text-ink">{ e.Name }</div>
+												<div class="t-caption text-ink-3">{ e.EmployeeNo }</div>
+											</div>
+										</div>
+									</td>
+									<td class="table-td text-ink-2">{ emptyDash(e.PositionName) }</td>
+									<td class="table-td text-ink-2">{ emptyDash(e.DepartmentName) }</td>
+									<td class="table-td">
+										@StatusBadge(hr.EmployeeTypeLabel(e.Type), typeTone(e.Type))
+									</td>
+									<td class="table-td">
+										if e.ShiftName != "" {
+											<div class="t-body text-ink">{ e.ShiftName }</div>
+											<div class="t-caption tabular-nums text-ink-3">{ e.ShiftStart }–{ e.ShiftEnd }</div>
+										} else {
+											<span class="t-caption text-ink-3">Belum ada</span>
+										}
+									</td>
+									<td class="table-td whitespace-nowrap tabular-nums text-ink-2">{ e.JoinDate.Format("02 Jan 2006") }</td>
+									<td class="table-td">@StatusBadge(hr.StatusLabel(e.Status), hr.StatusTone(e.Status))</td>
+									<td class="table-td text-right">
+										<a href={ templ.SafeURL("/employees/" + itoa64(e.ID)) } class="btn btn-ghost py-1.5!">Detail</a>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+					@Pager(pager, "/employees", query)
+			}
+		</div>
+	</div>
+}
+
+// EmployeeFormPage is the create/edit screen with shift assignment (edit only).
+templ EmployeeFormPage(p Page, employee *hr.Employee, departments []hr.Department, positions []hr.Position, shifts []hr.Shift, users []identity.User, history []hr.ShiftAssignment) {
+	@Layout(p, employeeFormBody(p, employee, departments, positions, shifts, users, history))
+}
+
+templ employeeFormBody(p Page, employee *hr.Employee, departments []hr.Department, positions []hr.Position, shifts []hr.Shift, users []identity.User, history []hr.ShiftAssignment) {
+	<div class="mx-auto max-w-5xl">
+		<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">{ employeeTitle(employee) }</h1>
+				<p class="t-body mt-1 text-ink-2">
+					if employee != nil {
+						{ employee.EmployeeNo } · bergabung { employee.JoinDate.Format("02 Jan 2006") }
+					} else {
+						Nomor karyawan dibuat otomatis dari penomoran dokumen.
+					}
+				</p>
+			</div>
+			<div class="flex items-center gap-2">
+				if employee != nil {
+					@StatusBadge(hr.StatusLabel(employee.Status), hr.StatusTone(employee.Status))
+				}
+				<a href="/employees" class="btn btn-ghost">Kembali</a>
+			</div>
+		</div>
+
+		<form method="post" action={ templ.SafeURL(employeeAction(employee)) } class="space-y-5">
+			@CsrfField(p)
+			<div class="card p-5 sm:p-6">
+				<h2 class="t-h2 text-ink">Data Pribadi</h2>
+				<div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+					<div class="sm:col-span-2">
+						<label for="name" class="t-caption mb-1.5 block text-ink-2">Nama lengkap</label>
+						<input id="name" name="name" class="input" value={ employeeName(employee) } required></input>
+					</div>
+					<div>
+						<label for="nickname" class="t-caption mb-1.5 block text-ink-2">Nama panggilan</label>
+						<input id="nickname" name="nickname" class="input" value={ employeeNickname(employee) }></input>
+					</div>
+					<div>
+						<label for="phone" class="t-caption mb-1.5 block text-ink-2">No. HP (WhatsApp)</label>
+						<input id="phone" name="phone" class="input" value={ employeePhone(employee) } placeholder="08xxxxxxxxxx"></input>
+					</div>
+					<div>
+						<label for="email" class="t-caption mb-1.5 block text-ink-2">Email</label>
+						<input id="email" name="email" type="email" class="input" value={ employeeEmail(employee) }></input>
+					</div>
+					<div>
+						<label for="user_id" class="t-caption mb-1.5 block text-ink-2">Akun login</label>
+						<select id="user_id" name="user_id" class="input">
+							<option value="0">Tidak terhubung</option>
+							for _, u := range users {
+								<option value={ itoa64(u.ID) } { selectedAttr(employeeUserID(employee) == u.ID)... }>{ u.Name } ({ "@" + u.Username })</option>
+							}
+						</select>
+					</div>
+				</div>
+			</div>
+
+			<div class="card p-5 sm:p-6">
+				<h2 class="t-h2 text-ink">Kepegawaian</h2>
+				<div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+					<div>
+						<label for="department_id" class="t-caption mb-1.5 block text-ink-2">Departemen</label>
+						<select id="department_id" name="department_id" class="input">
+							<option value="0">—</option>
+							for _, d := range departments {
+								<option value={ itoa64(d.ID) } { selectedAttr(employeeDepartmentID(employee) == d.ID)... }>{ d.Name }</option>
+							}
+						</select>
+					</div>
+					<div>
+						<label for="position_id" class="t-caption mb-1.5 block text-ink-2">Jabatan</label>
+						<select id="position_id" name="position_id" class="input">
+							<option value="0">—</option>
+							for _, pos := range positions {
+								<option value={ itoa64(pos.ID) } { selectedAttr(employeePositionID(employee) == pos.ID)... }>{ pos.Name }</option>
+							}
+						</select>
+					</div>
+					<div>
+						<label for="type" class="t-caption mb-1.5 block text-ink-2">Tipe kepegawaian</label>
+						<select id="type" name="type" class="input">
+							<option value="permanent" { selectedAttr(employeeType(employee) == "permanent")... }>Karyawan Tetap</option>
+							<option value="contract" { selectedAttr(employeeType(employee) == "contract")... }>Kontrak</option>
+							<option value="freelance" { selectedAttr(employeeType(employee) == "freelance")... }>Freelance</option>
+							<option value="intern" { selectedAttr(employeeType(employee) == "intern")... }>Magang</option>
+						</select>
+					</div>
+					<div>
+						<label for="join_date" class="t-caption mb-1.5 block text-ink-2">Tanggal bergabung</label>
+						<input id="join_date" name="join_date" type="date" class="input tabular-nums" value={ employeeJoinDate(employee) } required></input>
+					</div>
+					<div>
+						<label for="end_date" class="t-caption mb-1.5 block text-ink-2">Tanggal berakhir <span class="text-ink-3">(opsional)</span></label>
+						<input id="end_date" name="end_date" type="date" class="input tabular-nums" value={ employeeEndDate(employee) }></input>
+					</div>
+					<div>
+						<label for="status" class="t-caption mb-1.5 block text-ink-2">Status</label>
+						<select id="status" name="status" class="input">
+							<option value="active" { selectedAttr(employeeStatus(employee) == "active")... }>Aktif</option>
+							<option value="inactive" { selectedAttr(employeeStatus(employee) == "inactive")... }>Nonaktif</option>
+							<option value="resigned" { selectedAttr(employeeStatus(employee) == "resigned")... }>Resign</option>
+						</select>
+					</div>
+				</div>
+			</div>
+
+			<div class="card p-5 sm:p-6">
+				<h2 class="t-h2 text-ink">Penggajian</h2>
+				<p class="t-caption mt-1 text-ink-2">Gaji pokok menjadi dasar komponen payroll (persentase PPh/BPJS, potongan absen).</p>
+				<div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+					<div>
+						<label for="base_salary" class="t-caption mb-1.5 block text-ink-2">Gaji pokok (Rp)</label>
+						<input id="base_salary" name="base_salary" class="input tabular-nums" value={ employeeSalary(employee) } placeholder="0"></input>
+					</div>
+					<div>
+						<label for="bank_account" class="t-caption mb-1.5 block text-ink-2">Rekening bank</label>
+						<input id="bank_account" name="bank_account" class="input" value={ employeeBankAccount(employee) } placeholder="BCA 1234567890"></input>
+					</div>
+					<div>
+						<label for="npwp" class="t-caption mb-1.5 block text-ink-2">NPWP</label>
+						<input id="npwp" name="npwp" class="input" value={ employeeNPWP(employee) }></input>
+					</div>
+					<div class="sm:col-span-3">
+						<label for="notes" class="t-caption mb-1.5 block text-ink-2">Catatan</label>
+						<textarea id="notes" name="notes" rows="2" class="input" placeholder="Catatan internal (opsional)">{ employeeNotes(employee) }</textarea>
+					</div>
+				</div>
+			</div>
+
+			<div class="flex flex-wrap items-center justify-end gap-2">
+				<a href="/employees" class="btn btn-ghost">Batal</a>
+				<button type="submit" class="btn btn-primary">Simpan Karyawan</button>
+			</div>
+		</form>
+
+		if employee != nil {
+			<div class="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+				<div class="card p-5 sm:p-6">
+					<h2 class="t-h2 text-ink">Penugasan Shift</h2>
+					<p class="t-caption mt-1 text-ink-2">Absensi (M3) memakai shift yang berlaku pada tanggal absen.</p>
+					<form method="post" action={ templ.SafeURL("/employees/" + itoa64(employee.ID) + "/shift") } class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+						@CsrfField(p)
+						<div>
+							<label for="shift_id" class="t-caption mb-1.5 block text-ink-2">Shift</label>
+							<select id="shift_id" name="shift_id" class="input">
+								<option value="0">Akhiri penugasan</option>
+								for _, sh := range shifts {
+									<option value={ itoa64(sh.ID) } { selectedAttr(employeeShiftID(employee) == sh.ID)... }>{ sh.Name } ({ sh.StartTime }–{ sh.EndTime })</option>
+								}
+							</select>
+						</div>
+						<div>
+							<label for="effective_from" class="t-caption mb-1.5 block text-ink-2">Berlaku mulai</label>
+							<input id="effective_from" name="effective_from" type="date" class="input tabular-nums" value={ todayISO() }></input>
+						</div>
+						<div class="sm:col-span-2">
+							<button type="submit" class="btn btn-primary">Simpan Shift</button>
+						</div>
+					</form>
+				</div>
+
+				<div class="card p-5 sm:p-6">
+					<h2 class="t-h2 text-ink">Riwayat Shift</h2>
+					if len(history) == 0 {
+						<p class="t-body mt-3 text-ink-2">Belum ada penugasan shift.</p>
+					} else {
+						<div class="mt-3 space-y-2">
+							for _, h := range history {
+								<div class="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 p-3">
+									<div class="min-w-0">
+										<div class="t-body text-ink">{ h.ShiftName }</div>
+										<div class="t-caption tabular-nums text-ink-3">{ h.StartTime }–{ h.EndTime }</div>
+									</div>
+									<div class="t-caption whitespace-nowrap tabular-nums text-ink-2">
+										{ h.EffectiveFrom.Format("02 Jan 2006") }
+										if h.EffectiveTo != nil {
+											<span> – { h.EffectiveTo.Format("02 Jan 2006") }</span>
+										} else {
+											<span> – sekarang</span>
+										}
+									</div>
+								</div>
+							}
+						</div>
+					}
+				</div>
+			</div>
+
+			if p.Can("hr.employee.manage") {
+				<div class="card mt-5 p-5 sm:p-6">
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<div>
+							<h2 class="t-h2 text-ink">Arsipkan Karyawan</h2>
+							<p class="t-caption mt-1 text-ink-2">Riwayat absensi dan payroll tetap tersimpan; karyawan hilang dari daftar aktif.</p>
+						</div>
+						<form method="post" action={ templ.SafeURL("/employees/" + itoa64(employee.ID) + "/archive") } onsubmit="return confirm('Arsipkan karyawan ini?')">
+							@CsrfField(p)
+							<button type="submit" class="btn btn-ghost text-danger">Arsipkan</button>
+						</form>
+					</div>
+				</div>
+			}
+		}
+	</div>
+}

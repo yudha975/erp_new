@@ -1,0 +1,635 @@
+package views
+
+import (
+	"axerp/internal/modules/hr"
+	"axerp/internal/modules/payroll"
+)
+
+// PayrollRunsPage lists runs and offers the compute form.
+templ PayrollRunsPage(p Page, data PayrollRunsData) {
+	@Layout(p, payrollRunsBody(p, data))
+}
+
+templ payrollRunsBody(p Page, data PayrollRunsData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div><h1 class="t-h1 text-ink">Payroll</h1><p class="t-body mt-1 text-ink-2">Gaji pokok + komponen, dipotong denda keterlambatan, absen, dan angsuran kasbon.</p></div>
+			<div class="flex flex-wrap items-center gap-2">
+				if data.CanSettings {
+					<a href="/payroll/components" class="btn btn-ghost">
+						@Icon("settings", "size-4")
+						Komponen Payroll
+					</a>
+				}
+				<a href="/payslips" class="btn btn-ghost">
+					@Icon("receipt", "size-4")
+					Slip Gaji Saya
+				</a>
+			</div>
+		</div>
+		<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+			if data.CanRun {
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Hitung Payroll</h2>
+					<p class="t-caption mt-1 text-ink-2">Pilih periode, hitung ulang kapan saja selama belum ditutup.</p>
+					<form method="post" action="/payroll/runs" class="mt-4 space-y-3">
+						@CsrfField(p)
+						<div><label for="period" class="t-caption mb-1.5 block text-ink-2">Periode (YYYY-MM)</label> <input id="period" name="period" class="input tabular-nums" value={ data.DefaultPeriod } placeholder="2026-09" required/></div><button type="submit" class="btn btn-primary w-full">Hitung / Hitung Ulang</button>
+					</form>
+				</div>
+			}
+			<div class="card p-5 lg:col-span-2">
+				<h2 class="t-h2 text-ink">Aturan Aktif</h2>
+				<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2"><div class="rounded-xl border border-line bg-surface-2 p-3.5"><div class="t-caption text-ink-2">Denda terlambat (flat)</div><div class="t-body font-semibold tabular-nums text-ink">{ rupiah(data.Rules.LateFineAmount) } / kejadian</div></div><div class="rounded-xl border border-line bg-surface-2 p-3.5"><div class="t-caption text-ink-2">Pembagi potongan absen</div><div class="t-body font-semibold tabular-nums text-ink">{ itoa(data.Rules.AbsenceDivisor) } hari kerja</div></div></div>
+				<p class="t-caption mt-3 text-ink-3">
+					Diubah di Pengaturan → Aturan Payroll (Owner, Admin, HR).
+					if data.PDFAvailable {
+						<span>· PDF slip gaji tersedia (Chrome terdeteksi).</span>
+					} else {
+						<span>· PDF tidak tersedia di server ini; gunakan cetak dari browser.</span>
+					}
+				</p>
+				if len(data.Components) > 0 {
+					<div class="mt-4">
+						<div class="t-caption mb-2 uppercase tracking-wider text-ink-2">Komponen terpasang</div>
+						<div class="flex flex-wrap gap-1.5">
+							for _, c := range data.Components {
+								@StatusBadge(c.Name, toneForComponent(c.Kind))
+							}
+						</div>
+					</div>
+				}
+			</div>
+		</div>
+		<div class="card mt-5 overflow-hidden">
+			<div class="p-5 pb-2">
+				@PanelTitle("Riwayat Payroll", "Satu baris per periode")
+			</div>
+			if len(data.Runs) == 0 {
+				@EmptyState("wallet", "Belum ada payroll", "Hitung payroll periode pertama untuk melihat rinciannya di sini.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[880px] border-collapse">
+						<thead><tr><th class="table-th">Periode</th><th class="table-th">Karyawan</th><th class="table-th">Bruto</th><th class="table-th">Potongan</th><th class="table-th">Take Home Pay</th><th class="table-th">Status</th><th class="table-th aksi-col text-right">Aksi</th></tr></thead>
+						<tbody>
+							for _, run := range data.Runs {
+								<tr class="table-row">
+									<td class="table-td font-medium text-ink">{ payrollPeriodLabel(run.Period) }</td>
+									<td class="table-td tabular-nums">{ itoa(run.EmployeeCount) }</td>
+									<td class="table-td tabular-nums">{ rupiah(run.TotalGross) }</td>
+									<td class="table-td tabular-nums text-danger">{ rupiah(run.TotalDeductions) }</td>
+									<td class="table-td tabular-nums font-semibold text-ink">{ rupiah(run.TotalNet) }</td>
+									<td class="table-td">
+										@StatusBadge(payrollStatusLabel(run.Status), payrollStatusTone(run.Status))
+									</td>
+									<td class="table-td text-right"><a href={ templ.SafeURL("/payroll/runs/" + run.Period) } class="btn btn-ghost py-1.5!">Detail</a></td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+	</div>
+}
+
+// PayrollRunPage is one period: items, adjustments and closing actions.
+templ PayrollRunPage(p Page, data PayrollRunData) {
+	@Layout(p, payrollRunBody(p, data))
+}
+
+templ payrollRunBody(p Page, data PayrollRunData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<div class="flex flex-wrap items-center gap-2">
+					<h1 class="t-h1 text-ink">Payroll { payrollPeriodLabel(data.Run.Period) }</h1>@StatusBadge(payrollStatusLabel(data.Run.Status), payrollStatusTone(data.Run.Status))
+				</div>
+				<p class="t-body mt-1 text-ink-2">
+					{ itoa(data.Run.EmployeeCount) } karyawan · dibuat { data.Run.CreatedAt.In(jakarta()).Format("02 Jan 2006 15:04") }
+					if data.Run.FinalizedAt != nil {
+						<span>· ditutup { data.Run.FinalizedAt.In(jakarta()).Format("02 Jan 2006 15:04") }</span>
+					}
+				</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				<a href={ templ.SafeURL("/payroll/runs/" + data.Run.Period + "/export.csv") } class="btn btn-ghost">
+					@Icon("download", "size-4")
+					Ekspor CSV
+				</a>
+				if data.CanRun {
+					<a href={ templ.SafeURL("/payroll/runs/" + data.Run.Period + "/bank.csv") } class="btn btn-ghost">
+						@Icon("banknote", "size-4")
+						Berkas Transfer Bank
+					</a>
+				}
+				<a href={ templ.SafeURL("/payroll/runs/" + data.Run.Period + "/payslips") } target="_blank" rel="noopener" class="btn btn-ghost">
+					@Icon("receipt", "size-4")
+					Cetak Semua Slip
+				</a> <a href="/payroll" class="btn btn-ghost">Kembali</a>
+			</div>
+		</div>
+		<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+			@recapStat("Karyawan", itoa(data.Run.EmployeeCount), "primary")
+			@recapStat("Bruto", rupiah(data.Run.TotalGross), "success")
+			@recapStat("Potongan", rupiah(data.Run.TotalDeductions), "danger")
+			@recapStat("Take Home Pay", rupiah(data.Run.TotalNet), "success")
+		</div>
+		<div class="card mt-5 overflow-hidden">
+			<div class="p-5 pb-2">
+				@PanelTitle("Rincian per Karyawan", "Klik “Slip” untuk melihat atau mengunduh slip gaji")
+			</div>
+			if len(data.Run.Items) == 0 {
+				@EmptyState("wallet", "Belum ada item", "Hitung ulang payroll untuk periode ini.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[980px] border-collapse">
+						<thead><tr><th class="table-th">Karyawan</th><th class="table-th">Gaji Pokok</th><th class="table-th">Penerimaan</th><th class="table-th">Potongan</th><th class="table-th">Take Home Pay</th><th class="table-th">Catatan</th><th class="table-th aksi-col text-right">Aksi</th></tr></thead>
+						<tbody>
+							for _, item := range data.Run.Items {
+								<tr class="table-row">
+									<td class="table-td"><div class="font-medium text-ink">{ item.EmployeeName }</div><div class="t-caption text-ink-3">{ item.EmployeeNo } · { item.Department }</div></td>
+									<td class="table-td tabular-nums">{ rupiah(item.BaseSalary) }</td>
+									<td class="table-td tabular-nums">{ rupiah(item.Gross) }</td>
+									<td class="table-td tabular-nums text-danger">{ rupiah(item.Deductions) }</td>
+									<td class="table-td tabular-nums font-semibold text-ink">{ rupiah(item.Net) }</td>
+									<td class="table-td">
+										if len(item.Warnings) == 0 {
+											<span class="t-caption text-ink-3">—</span>
+										} else {
+											<div class="flex flex-wrap gap-1">
+												for _, warning := range item.Warnings {
+													@StatusBadge(warning, "warning")
+												}
+											</div>
+										}
+									</td>
+									<td class="table-td text-right"><a href={ templ.SafeURL("/payslips/" + itoa64(item.ID)) } target="_blank" rel="noopener" class="btn btn-ghost py-1.5!">Slip</a></td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+		<div class="card mt-5" x-data="{ all: true }">
+			<div class="border-b border-line p-5">
+				<div class="flex flex-wrap items-start justify-between gap-3">
+					<div><h2 class="t-h2 text-ink">Pembayaran</h2><p class="t-caption mt-1 text-ink-2">Mencatat bahwa slip gaji benar-benar sudah dibayarkan. Sumber dana menentukan buku kas mana yang tercatat.</p></div>
+					<div class="text-right">
+						<div class="t-caption text-ink-2">Sudah dibayar</div>
+						<div class="t-body font-semibold tabular-nums text-ink">{ itoa(data.Run.PaidCount) } / { itoa(data.Run.EmployeeCount) } · { rupiah(data.Run.PaidTotal) }</div>
+						if data.FullyPaid() {
+							<div class="t-caption mt-0.5 text-success">Lunas</div>
+						} else {
+							<div class="t-caption mt-0.5 text-warning">Sisa { rupiah(data.Outstanding()) }</div>
+						}
+					</div>
+				</div>
+				<div class="mt-3 h-2 w-full overflow-hidden rounded-full bg-ink-3/15"><div class="h-full rounded-full bg-success" style={ paidPct(data) }></div></div>
+			</div>
+			if data.Run.Status != "final" {
+				<p class="t-body p-5 text-ink-2">Tutup payroll dulu. Pembayaran hanya dapat dicatat setelah periode ditutup, agar angkanya tidak berubah lagi.</p>
+			} else if !data.CanPay {
+				<p class="t-body p-5 text-ink-2">Hanya Owner yang dapat mencatat pembayaran gaji (izin <span class="font-mono text-[12px]">fin.payroll.pay</span>), karena langkah ini menyatakan uang benar-benar keluar dari dompet owner.</p>
+			} else {
+				<form method="post" action={ templ.SafeURL("/payroll/runs/" + data.Run.Period + "/payments") } enctype="multipart/form-data" class="space-y-4 p-5">
+					@CsrfField(p)
+					<label class="flex cursor-pointer items-center gap-2 t-body text-ink"><input type="checkbox" name="all" value="1" x-model="all" checked class="size-4 rounded border-line accent-primary"/> Bayar semua karyawan yang belum dibayar (satu batch transfer)</label>
+					<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+						<label class="block">
+							<span class="t-caption mb-1.5 block text-ink-2">Karyawan</span>
+							<select name="employee_id" class="input" :disabled="all">
+								for _, item := range data.Run.Items {
+									<option value={ itoa64(item.EmployeeID) }>{ item.EmployeeName } · { rupiah(item.Net) }</option>
+								}
+							</select>
+						</label> <label class="block"><span class="t-caption mb-1.5 block text-ink-2">Tanggal bayar</span> <input type="date" name="paid_on" class="input tabular-nums" value={ data.Today }/></label> <label class="block"><span class="t-caption mb-1.5 block text-ink-2">Metode</span> <select name="method" class="input"><option value="transfer">Transfer bank</option> <option value="cash">Tunai</option> <option value="other">Lainnya</option></select></label> <label class="block"><span class="t-caption mb-1.5 block text-ink-2">Sumber dana</span> <select name="funding_source" class="input"><option value="owner">Keuangan Owner</option> <option value="operational">Kas Operasional</option></select></label> <label class="block sm:col-span-2"><span class="t-caption mb-1.5 block text-ink-2">No. referensi / batch</span> <input name="reference" class="input" placeholder="mis. TRF-20261001-01"/></label> <label class="block sm:col-span-2"><span class="t-caption mb-1.5 block text-ink-2">Bukti transfer <span class="text-ink-3">(opsional)</span></span> <input name="attachment" type="file" class="input py-2!" accept="image/*,application/pdf"/></label> <label class="block sm:col-span-2 lg:col-span-4"><span class="t-caption mb-1.5 block text-ink-2">Catatan</span> <input name="note" class="input" placeholder="opsional"/></label>
+					</div>
+					<p class="t-caption text-ink-3">Nominal diambil dari take home pay tiap slip. Pilih <em>Keuangan Owner</em> bila gaji ditransfer dari rekening owner, atau <em>Kas Operasional</em> bila dibayar tunai dari petty cash — pencatatan kas mengikuti pilihan ini di M10.</p><button type="submit" class="btn btn-primary">Tandai Sudah Dibayar</button>
+				</form>
+			}
+			if len(data.Payments) > 0 {
+				<div class="divide-y divide-line border-t border-line">
+					for _, pay := range data.Payments {
+						<div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+							<div class="min-w-0">
+								<div class="t-body text-ink">{ pay.EmployeeNm } <span class="text-ink-3">· { pay.EmployeeNo }</span></div>
+								<div class="t-caption text-ink-3">
+									{ pay.PaidOn.In(jakarta()).Format("02 Jan 2006") } · { payroll.MethodLabel(pay.Method) } · { payroll.FundingLabel(pay.FundingSource) }
+									if pay.Reference != "" {
+										<span>· ref { pay.Reference }</span>
+									}
+									<span>· dicatat oleh { pay.RecordedBy }</span>
+								</div>
+							</div>
+							<div class="flex flex-wrap items-center gap-3">
+								if pay.ProofID != nil {
+									<a href={ templ.SafeURL("/files/" + itoa64(*pay.ProofID)) } target="_blank" rel="noopener" class="btn btn-ghost py-1!">Bukti</a>
+								}
+								<span class="t-body tabular-nums text-ink">{ rupiah(pay.Amount) }</span>
+								if data.CanPay {
+									<form method="post" action={ templ.SafeURL("/payroll/payments/" + data.Run.Period + "/" + itoa64(pay.ID) + "/delete") } onsubmit="return confirm('Batalkan catatan pembayaran ini?')">
+										@CsrfField(p)
+										<button type="submit" class="btn btn-ghost py-1! text-danger">Batalkan</button>
+									</form>
+								}
+							</div>
+						</div>
+					}
+				</div>
+			}
+		</div>
+		<div class="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+			if data.CanRun {
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Penyesuaian Manual</h2>
+					<p class="t-caption mt-1 text-ink-2">Bonus, koreksi, atau potongan lain. Payroll dihitung ulang otomatis.</p>
+					if data.Run.Status == "final" {
+						<p class="t-body mt-3 text-ink-2">Payroll sudah ditutup — penyesuaian tidak dapat diubah lagi.</p>
+					} else {
+						<form method="post" action={ templ.SafeURL("/payroll/runs/" + data.Run.Period + "/adjustments") } class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+							@CsrfField(p)
+							<div class="sm:col-span-2">
+								<label for="employee_id" class="t-caption mb-1.5 block text-ink-2">Karyawan</label>
+								<select id="employee_id" name="employee_id" class="input">
+									for _, e := range data.Employees {
+										<option value={ itoa64(e.ID) }>{ e.Name } ({ e.EmployeeNo })</option>
+									}
+								</select>
+							</div>
+							<div><label for="adj_label" class="t-caption mb-1.5 block text-ink-2">Keterangan</label> <input id="adj_label" name="label" class="input" placeholder="mis. Bonus lembur migrasi" required/></div>
+							<div><label for="adj_amount" class="t-caption mb-1.5 block text-ink-2">Nominal (Rp)</label> <input id="adj_amount" name="amount" class="input tabular-nums" placeholder="250000" required/></div>
+							<div><label for="adj_kind" class="t-caption mb-1.5 block text-ink-2">Jenis</label> <select id="adj_kind" name="kind" class="input"><option value="earning">Penerimaan</option> <option value="deduction">Potongan</option></select></div>
+							<div><label for="adj_note" class="t-caption mb-1.5 block text-ink-2">Catatan</label> <input id="adj_note" name="note" class="input"/></div>
+							<div class="sm:col-span-2"><button type="submit" class="btn btn-primary">Tambah Penyesuaian</button></div>
+						</form>
+					}
+				</div>
+			}
+			<div class="card p-5">
+				<h2 class="t-h2 text-ink">Daftar Penyesuaian</h2>
+				if len(data.Adjustments) == 0 {
+					<p class="t-body mt-3 text-ink-2">Belum ada penyesuaian manual pada periode ini.</p>
+				} else {
+					<div class="mt-3 space-y-2">
+						for _, adj := range data.Adjustments {
+							<div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 p-3">
+								<div class="min-w-0">
+									<div class="t-body text-ink">{ adj.Label }</div>
+									<div class="t-caption text-ink-3">
+										{ adj.EmployeeNm } · { componentKindLabel(adj.Kind) }
+										if adj.Note != "" {
+											<span>· { adj.Note }</span>
+										}
+									</div>
+								</div>
+								<div class="flex items-center gap-3">
+									<span class={ "t-body tabular-nums " + lineTone(adj.Kind) }>{ rupiah(adj.Amount) }</span>
+									if data.CanRun && data.Run.Status != "final" {
+										<form method="post" action={ templ.SafeURL("/payroll/adjustments/" + data.Run.Period + "/" + itoa64(adj.ID) + "/delete") } onsubmit="return confirm('Hapus penyesuaian ini?')">
+											@CsrfField(p)
+											<button type="submit" class="btn btn-ghost py-1! text-danger">Hapus</button>
+										</form>
+									}
+								</div>
+							</div>
+						}
+					</div>
+				}
+			</div>
+		</div>
+		if data.CanRun && data.Run.Status != "final" {
+			<form method="post" action={ templ.SafeURL("/payroll/runs/" + data.Run.Period + "/finalize") } class="card mt-5 p-5" onsubmit="return confirm('Tutup payroll periode ini? Setelah ditutup, angka tidak dapat diubah dan angsuran kasbon/klaim ditandai lunas.')">
+				@CsrfField(p)
+				<div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="t-h2 text-ink">Tutup Payroll</h2><p class="t-caption mt-1 text-ink-2">Setelah ditutup: slip gaji terbit untuk karyawan, angsuran kasbon ditandai dipotong, dan klaim yang dibayar ditandai lunas.</p></div><button type="submit" class="btn btn-primary">Tutup Payroll</button></div>
+			</form>
+		}
+	</div>
+}
+
+// PayrollComponentsPage manages the component master and per-employee values.
+templ PayrollComponentsPage(p Page, components []payroll.Component, assignments []payroll.Assignment, employees []hr.Employee) {
+	@Layout(p, payrollComponentsBody(p, components, assignments, employees))
+}
+
+templ payrollComponentsBody(p Page, components []payroll.Component, assignments []payroll.Assignment, employees []hr.Employee) {
+	<div class="mx-auto max-w-5xl">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4"><div><h1 class="t-h1 text-ink">Komponen Payroll</h1><p class="t-body mt-1 text-ink-2">Penerimaan dan potongan yang bisa diubah tanpa deploy. <strong class="text-ink">Gaji Pokok</strong> diambil dari data tiap karyawan, bukan dari daftar ini.</p></div><a href="/payroll" class="btn btn-ghost">Ke Payroll</a></div>
+		<div class="card p-5"><h2 class="t-h2 text-ink">Cara mengisi nilai</h2><div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3"><div class="rounded-xl border border-line bg-surface-2 p-3.5"><div class="t-caption text-ink-2">Nominal tetap</div><div class="t-body mt-1 text-ink">Pilih <em>Nominal tetap (Rp)</em>, isi angka tanpa titik — mis. <span class="font-mono">1500000</span>.</div></div><div class="rounded-xl border border-line bg-surface-2 p-3.5"><div class="t-caption text-ink-2">Persentase</div><div class="t-body mt-1 text-ink">Pilih <em>Persentase (%)</em>, isi angkanya saja — mis. <span class="font-mono">2.5</span> berarti 2,5%.</div></div><div class="rounded-xl border border-line bg-surface-2 p-3.5"><div class="t-caption text-ink-2">Untuk siapa</div><div class="t-body mt-1 text-ink">Centang <em>berlaku untuk semua karyawan</em>, atau isi nilai khusus per orang di bagian berikutnya.</div></div></div></div>
+		<section class="card mt-5 p-5">
+			<h2 class="t-h2 text-ink">Nilai per Karyawan</h2>
+			<p class="t-caption mt-1 text-ink-2">Untuk nominal atau rate yang berbeda per orang. Nilai ini menimpa nilai bawaan komponen.</p>
+			<form method="post" action="/payroll/assignments" x-data="payrollValue" data-components={ componentMetaJSON(components) } class="mt-4 space-y-4">
+				@CsrfField(p)
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					<label class="block">
+						<span class="t-caption mb-1.5 block text-ink-2">Komponen</span>
+						<select name="component_id" class="input" x-model="componentID" @change="onComponentChange()" required>
+							<option value="">— pilih komponen —</option>
+							for _, c := range components {
+								<option value={ itoa64(c.ID) }>{ c.Name } · { componentKindLabel(c.Kind) }</option>
+							}
+						</select>
+					</label>
+					<label class="block">
+						<span class="t-caption mb-1.5 block text-ink-2">Karyawan</span>
+						<select name="employee_id" class="input" required>
+							for _, e := range employees {
+								<option value={ itoa64(e.ID) }>{ e.Name } ({ e.EmployeeNo })</option>
+							}
+						</select>
+					</label>
+				</div>@componentValueFields()
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-3"><label class="block"><span class="t-caption mb-1.5 block text-ink-2">Berlaku mulai</span> <input type="date" name="effective_from" class="input tabular-nums" value={ isoDate(timeNow()) }/></label><div class="flex items-end"><button type="submit" class="btn btn-primary">Simpan Nilai</button></div></div>
+			</form>
+			if len(assignments) > 0 {
+				<div class="mt-5 divide-y divide-line border-t border-line">
+					for _, a := range assignments {
+						<div class="flex flex-wrap items-center justify-between gap-3 py-3">
+							<div class="min-w-0"><div class="t-body text-ink">{ a.EmployeeNm } <span class="text-ink-3">· { componentName(components, a.ComponentID) }</span></div><div class="t-caption text-ink-3">berlaku sejak { a.EffectiveFrom.Format("02 Jan 2006") }</div></div>
+							<div class="flex items-center gap-3">
+								<span class="t-body tabular-nums text-ink">
+									if a.Rate > 0 {
+										{ trimNumber(a.Rate) }%
+									} else {
+										{ rupiah(a.Amount) }
+									}
+								</span>
+								<form method="post" action={ templ.SafeURL("/payroll/assignments/" + itoa64(a.ID) + "/delete") } onsubmit="return confirm('Hapus nilai ini?')">
+									@CsrfField(p)
+									<button type="submit" class="btn btn-ghost py-1! text-danger">Hapus</button>
+								</form>
+							</div>
+						</div>
+					}
+				</div>
+			}
+		</section>
+		<section class="card mt-5 p-5">
+			<h2 class="t-h2 text-ink">Tambah Komponen Baru</h2>
+			<form method="post" action="/payroll/components" x-data="payrollValue" data-components={ componentMetaJSON(components) } class="mt-4 space-y-4">
+				@CsrfField(p)
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-3"><label class="block"><span class="t-caption mb-1.5 block text-ink-2">Nama komponen</span> <input name="name" class="input" placeholder="mis. Tunj. Makan" required/></label> <label class="block"><span class="t-caption mb-1.5 block text-ink-2">Kode <span class="text-ink-3">(huruf kecil)</span></span> <input name="code" class="input" placeholder="tunj_makan" required/></label> <label class="block"><span class="t-caption mb-1.5 block text-ink-2">Jenis</span> <select name="kind" class="input"><option value="earning">Penerimaan (menambah gaji)</option> <option value="deduction">Potongan (mengurangi gaji)</option></select></label></div>@componentValueFields()
+				<label class="flex cursor-pointer items-center gap-2 t-body text-ink"><input type="checkbox" name="applies_to_all" value="1" class="size-4 rounded border-line accent-primary"/> Berlaku untuk semua karyawan (tanpa penetapan per orang)</label> <button type="submit" class="btn btn-primary">Simpan Komponen</button>
+			</form>
+		</section>
+		<section class="card mt-5">
+			<div class="border-b border-line p-5"><h2 class="t-h2 text-ink">Daftar Komponen</h2><p class="t-caption mt-1 text-ink-2">Klik <em>Ubah</em> untuk mengganti nama, jenis, atau nilainya.</p></div>
+			if len(components) == 0 {
+				<p class="t-body p-5 text-ink-2">Belum ada komponen.</p>
+			} else {
+				<div class="divide-y divide-line">
+					for _, c := range components {
+						<div class="p-5" x-data="{ edit: false }">
+							<div class="flex flex-wrap items-center justify-between gap-3">
+								<div class="min-w-0">
+									<div class="flex flex-wrap items-center gap-2">
+										<span class="t-body font-medium text-ink">{ c.Name }</span>@StatusBadge(componentKindLabel(c.Kind), toneForComponent(c.Kind))
+										if c.AppliesToAll {
+											@StatusBadge("Semua karyawan", "primary")
+										}
+										if !c.Active {
+											@StatusBadge("Nonaktif", "neutral")
+										}
+									</div>
+									<div class="t-caption mt-1 text-ink-3">
+										{ c.Code } · { componentCalcLabel(c) }
+										if !c.AppliesToAll {
+											<span>· { itoa(c.Assignments) } karyawan</span>
+										}
+									</div>
+								</div>
+								<div class="flex flex-wrap items-center gap-2">
+									<button type="button" class="btn btn-ghost py-1.5!" @click="edit = !edit"><span x-show="!edit">Ubah</span> <span x-show="edit" x-cloak>Tutup</span></button>
+									if !c.IsSystem {
+										<form method="post" action={ templ.SafeURL("/payroll/components/" + itoa64(c.ID) + "/delete") } onsubmit="return confirm('Hapus komponen ini?')">
+											@CsrfField(p)
+											<button type="submit" class="btn btn-ghost py-1.5! text-danger">Hapus</button>
+										</form>
+									}
+								</div>
+							</div>
+							<div x-show="edit" x-cloak class="mt-4 rounded-xl border border-line bg-surface-2 p-4">
+								<form method="post" action="/payroll/components" x-data="payrollValue" data-components={ componentMetaJSON(components) } data-calc={ orDefault(c.Calc, "fixed") } data-percent-of={ orDefault(c.PercentOf, "base") } data-amount={ itoa64(c.Amount) } data-rate={ trimNumber(c.Rate) } class="space-y-4">
+									@CsrfField(p)
+									<input type="hidden" name="id" value={ itoa64(c.ID) }/> <input type="hidden" name="code" value={ c.Code }/>
+									<div class="grid grid-cols-1 gap-3 sm:grid-cols-3"><label class="block"><span class="t-caption mb-1.5 block text-ink-2">Nama komponen</span> <input name="name" class="input" value={ c.Name } required/></label> <label class="block"><span class="t-caption mb-1.5 block text-ink-2">Jenis</span> <select name="kind" class="input"><option value="earning" { selectedAttr(c.Kind == "earning")... }>Penerimaan</option> <option value="deduction" { selectedAttr(c.Kind == "deduction")... }>Potongan</option></select></label> <label class="block"><span class="t-caption mb-1.5 block text-ink-2">Urutan tampil</span> <input name="sort_order" class="input tabular-nums" value={ itoa(c.SortOrder) }/></label></div>@componentValueFields()
+									<div class="flex flex-wrap items-center gap-5"><label class="flex cursor-pointer items-center gap-2 t-body text-ink"><input type="checkbox" name="applies_to_all" value="1" { checkedAttr(c.AppliesToAll)... } class="size-4 rounded border-line accent-primary"/> Berlaku untuk semua karyawan</label> <label class="flex cursor-pointer items-center gap-2 t-body text-ink"><input type="checkbox" name="active" value="1" { checkedAttr(c.Active)... } class="size-4 rounded border-line accent-primary"/> Komponen aktif</label></div>
+									<div class="flex flex-wrap items-center gap-3">
+										<button type="submit" class="btn btn-primary">Simpan Perubahan</button>
+										if c.IsSystem {
+											<span class="t-caption text-ink-3">Komponen bawaan sistem: hanya nilai yang dapat diubah.</span>
+										}
+									</div>
+								</form>
+							</div>
+						</div>
+					}
+				</div>
+			}
+		</section>
+	</div>
+}
+
+// componentValueFields is the single value input, switched by calculation type.
+// It reads its state from an ancestor x-data="payrollValue" element.
+templ componentValueFields() {
+	<div class="grid grid-cols-1 gap-3 sm:grid-cols-3"><label class="block"><span class="t-caption mb-1.5 block text-ink-2">Jenis nilai</span> <select name="calc" x-model="calc" class="input"><option value="fixed">Nominal tetap (Rp)</option> <option value="percent">Persentase (%)</option></select></label><div x-show="calc === 'percent'" class="space-y-3"><label class="block"><span class="t-caption mb-1.5 block text-ink-2">Persentase (%)</span> <input name="rate" x-model="rate" :disabled="calc !== 'percent'" class="input tabular-nums" placeholder="mis. 2.5"/></label> <label class="block"><span class="t-caption mb-1.5 block text-ink-2">Dasar persen</span> <select name="percent_of" x-model="percentOf" :disabled="calc !== 'percent'" class="input"><option value="base">Gaji pokok</option> <option value="gross">Bruto</option></select></label><p class="t-caption text-ink-3" x-text="rateHelp"></p></div><div x-show="calc === 'fixed'" x-cloak><label class="block"><span class="t-caption mb-1.5 block text-ink-2">Nominal per bulan (Rp)</span> <input name="amount" x-model="amount" :disabled="calc !== 'fixed'" class="input tabular-nums" placeholder="1500000"/></label><p class="t-caption mt-2 text-ink-3">Terbaca: <span class="font-medium text-ink" x-text="amountPreview"></span></p></div></div>
+}
+
+// PayslipsPage lists the signed-in employee's own payslips.
+templ PayslipsPage(p Page, slips []payroll.Payslip, hasEmployee bool, employee hr.Employee, pdfAvailable bool) {
+	@Layout(p, payslipsBody(p, slips, hasEmployee, employee, pdfAvailable))
+}
+
+templ payslipsBody(p Page, slips []payroll.Payslip, hasEmployee bool, employee hr.Employee, pdfAvailable bool) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div><h1 class="t-h1 text-ink">Slip Gaji</h1><p class="t-body mt-1 text-ink-2">Slip dari payroll yang sudah ditutup. Dapat dicetak atau diunduh sebagai PDF.</p></div>
+			if p.Can("hr.payroll.run") {
+				<a href="/payroll" class="btn btn-ghost">
+					@Icon("wallet", "size-4")
+					Ke Payroll
+				</a>
+			}
+		</div>
+		if !hasEmployee {
+			<div class="card p-8 text-center">
+				<span class="mx-auto grid size-12 place-items-center rounded-2xl bg-warning/10 text-warning">
+					@Icon("alert-triangle", "size-6")
+				</span>
+				<h2 class="t-h2 mt-3 text-ink">Akun belum terhubung ke data karyawan</h2>
+				<p class="t-body mx-auto mt-2 max-w-md text-ink-2">Slip gaji memerlukan data kepegawaian. Hubungi HR.</p>
+			</div>
+		} else if len(slips) == 0 {
+			<div class="card">
+				@EmptyState("receipt", "Belum ada slip gaji", "Slip akan muncul setelah HR menutup payroll periode pertama.")
+			</div>
+		} else {
+			<div class="card overflow-hidden">
+				<div class="p-5 pb-2">
+					@PanelTitle("Riwayat Slip", employee.Name+" · "+employee.EmployeeNo)
+				</div>
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[720px] border-collapse">
+						<thead><tr><th class="table-th">Periode</th><th class="table-th">Penerimaan</th><th class="table-th">Potongan</th><th class="table-th">Take Home Pay</th><th class="table-th">Pembayaran</th><th class="table-th aksi-col text-right">Aksi</th></tr></thead>
+						<tbody>
+							for _, slip := range slips {
+								<tr class="table-row">
+									<td class="table-td font-medium text-ink">{ payslipPeriodLabel(slip.Period) }</td>
+									<td class="table-td tabular-nums">{ rupiah(slip.Item.Gross) }</td>
+									<td class="table-td tabular-nums text-danger">{ rupiah(slip.Item.Deductions) }</td>
+									<td class="table-td tabular-nums font-semibold text-ink">{ rupiah(slip.Item.Net) }</td>
+									<td class="table-td">
+										if slip.IsPaid() {
+											@StatusBadge("Ditransfer "+slip.PaidOn.In(jakarta()).Format("02 Jan 2006"), "success")
+										} else {
+											@StatusBadge("Belum dibayar", "warning")
+										}
+									</td>
+									<td class="table-td text-right">
+										<div class="flex flex-wrap items-center justify-end gap-2">
+											<a href={ templ.SafeURL("/payslips/" + itoa64(slip.Item.ID)) } target="_blank" rel="noopener" class="btn btn-ghost py-1.5!">Lihat</a>
+											if pdfAvailable {
+												<a href={ templ.SafeURL("/payslips/" + itoa64(slip.Item.ID) + "/pdf") } class="btn btn-primary py-1.5!">PDF</a>
+											}
+										</div>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</div>
+		}
+	</div>
+}
+
+// PayslipDocument is a self-contained printable payslip (also the PDF source).
+templ PayslipDocument(d PayslipData) {
+	<!DOCTYPE html>
+	<html lang="id">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>Slip Gaji { payrollPeriodLabel(d.Period) } — { d.EmployeeName }</title>@templ.Raw("<style>" + payslipCSS + "</style>")
+		</head>
+		<body>
+			if d.PDFAvailable {
+				<div class="toolbar noprint"><button type="button" class="primary" onclick="window.print()">Cetak</button> <a href={ templ.SafeURL("/payslips/" + itoa64(d.Item.ID) + "/pdf") }>Unduh PDF</a> <a href="/payslips">Kembali</a></div>
+			}
+			@PayslipSheet(d)
+		</body>
+	</html>
+}
+
+// PayslipBatchDocument prints every payslip of a period, one per page.
+templ PayslipBatchDocument(slips []PayslipData) {
+	<!DOCTYPE html>
+	<html lang="id">
+		<head>
+			<meta charset="utf-8"/>
+			<title>Slip Gaji Massal</title>@templ.Raw("<style>" + payslipCSS + "</style>")
+		</head>
+		<body>
+			<div class="toolbar noprint"><button type="button" class="primary" onclick="window.print()">Cetak Semua</button> <a href="/payroll">Kembali</a></div>
+			for i, slip := range slips {
+				if i < len(slips)-1 {
+					<div class="page-break">
+						@PayslipSheet(slip)
+					</div>
+				} else {
+					@PayslipSheet(slip)
+				}
+			}
+		</body>
+	</html>
+}
+
+// PayslipSheet is the payslip body shared by the single and batch documents.
+templ PayslipSheet(d PayslipData) {
+	<div class="sheet">
+		<div class="head">
+			<div class="brand">
+				<div class="logo">{ d.LogoMark() }</div>
+				<div class="brand-text">
+					<div class="name">{ emptyDash(d.Company) }</div>
+					if d.CompanyLegal != "" {
+						<div class="legal">{ d.CompanyLegal }</div>
+					}
+				</div>
+			</div>
+			<div class="company-meta">
+				if d.Address != "" {
+					<div class="strong">{ d.Address }</div>
+				}
+				if d.Phone != "" {
+					<div>{ d.Phone }</div>
+				}
+				if d.Email != "" {
+					<div>{ d.Email }</div>
+				}
+				if d.Website != "" {
+					<div>{ d.Website }</div>
+				}
+			</div>
+		</div>
+		<div class="doc-band"><div><h1>Slip Gaji</h1><div class="ref">Periode { payrollPeriodLabel(d.Period) } · { d.Item.EmployeeNo }</div></div><div class="chip">Dicetak { payslipPrintedAt() }</div></div>
+		<div class="kv"><div><div class="k">Nama Karyawan</div><div class="v">{ d.Item.EmployeeName }</div></div><div><div class="k">No. Karyawan</div><div class="v">{ d.Item.EmployeeNo }</div></div><div><div class="k">Departemen</div><div class="v">{ emptyDash(d.Item.Department) }</div></div><div><div class="k">Jabatan</div><div class="v">{ emptyDash(d.Item.Position) }</div></div><div><div class="k">Gaji Pokok</div><div class="v">{ rupiah(d.Item.BaseSalary) }</div></div><div><div class="k">Dibayarkan Ke</div><div class="v">{ emptyDash(d.BankAccount) }</div></div></div>
+		<table class="data">
+			<caption>Penerimaan</caption> <thead><tr><th>Komponen</th><th class="num">Nominal</th></tr></thead>
+			<tbody>
+				for _, line := range payslipLines(d.Item.Lines, payroll.KindEarning) {
+					<tr>
+						<td>
+							{ line.Label }
+							if line.Note != "" {
+								<span class="sub">{ line.Note }</span>
+							}
+						</td>
+						<td class="num">{ rupiah(line.Amount) }</td>
+					</tr>
+				}
+			</tbody>
+			<tfoot><tr><td>Total Penerimaan</td><td class="num">{ rupiah(d.Item.Gross) }</td></tr></tfoot>
+		</table>
+		if len(payslipLines(d.Item.Lines, payroll.KindDeduction)) == 0 {
+			<div class="nolines">Potongan — tidak ada potongan pada periode ini.</div>
+		} else {
+			<table class="data">
+				<caption>Potongan</caption> <thead><tr><th>Komponen</th><th class="num">Nominal</th></tr></thead>
+				<tbody>
+					for _, line := range payslipLines(d.Item.Lines, payroll.KindDeduction) {
+						<tr>
+							<td>
+								{ line.Label }
+								if line.Note != "" {
+									<span class="sub">{ line.Note }</span>
+								}
+							</td>
+							<td class="num">{ rupiah(line.Amount) }</td>
+						</tr>
+					}
+				</tbody>
+				<tfoot><tr><td>Total Potongan</td><td class="num">{ rupiah(d.Item.Deductions) }</td></tr></tfoot>
+			</table>
+		}
+		<div class="thp"><div><div class="label">Take Home Pay</div><div class="amount">{ rupiah(d.Item.Net) }</div></div><div class="right"><div class="label">Terbilang</div><div class="words">{ d.Terbilang() }</div></div></div>
+		if len(d.Item.Warnings) > 0 {
+			<div class="callout">
+				<div>
+					<strong>Perhatian</strong>
+					<ul>
+						for _, warning := range d.Item.Warnings {
+							<li>{ warning }</li>
+						}
+					</ul>
+				</div>
+			</div>
+		}
+		<div class={ payboxClass(d.IsPaid()) }><span class="paybox-label">Status Pembayaran</span> <span class="paybox-value">{ d.PaidSummary() }</span></div>
+		<div class="sign"><div class="note-col"><div class="role">Catatan</div><div class="note-body">Simpan slip ini sebagai bukti penerimaan gaji. Pertanyaan mengenai rincian dapat diajukan ke HR/Payroll.</div></div><div class="sign-col"><div class="role">Diterima oleh</div><div class="line"></div><div class="who">{ d.Item.EmployeeName }</div></div></div>
+		<div class="legal">Slip ini dibuat otomatis oleh AXERP dan sah tanpa tanda tangan basah · dihitung dari data absensi, kasbon, dan klaim periode ini.</div>
+	</div>
+}

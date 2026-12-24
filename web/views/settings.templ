@@ -1,0 +1,327 @@
+package views
+
+import (
+	"axerp/internal/modules/identity"
+	"axerp/internal/modules/settings"
+)
+
+// SettingsPage renders every tenant setting group as its own form.
+templ SettingsPage(p Page, all settings.All, flows map[string][]string, roles []identity.Role, canWrite bool) {
+	@Layout(p, settingsBody(p, all, flows, roles, canWrite))
+}
+
+templ settingsBody(p Page, all settings.All, flows map[string][]string, roles []identity.Role, canWrite bool) {
+	<div class="mx-auto max-w-4xl">
+		<div class="mb-6">
+			<h1 class="t-h1 text-ink">Pengaturan</h1>
+			<p class="t-body mt-1 text-ink-2">Konfigurasi perusahaan, absensi, payroll, WhatsApp, dan penomoran dokumen.</p>
+		</div>
+
+		if !canWrite {
+			<div class="mb-5 flex items-start gap-2.5 rounded-xl border border-warning/25 bg-warning/10 p-3.5">
+				<span class="mt-0.5 shrink-0 text-warning">@Icon("alert-triangle", "size-4.5")</span>
+				<p class="t-body text-ink">Anda hanya dapat melihat pengaturan. Perubahan memerlukan izin <code>sys.settings.write</code>.</p>
+			</div>
+		}
+
+		<div class="space-y-5">
+			<!-- Perusahaan -->
+			<section id="company" class="card p-5 sm:p-6">
+				<div class="flex items-center gap-3">
+					<span class={ chipClass("primary") }>@Icon("landmark", "size-4.5")</span>
+					<div>
+						<h2 class="t-h2 text-ink">Perusahaan</h2>
+						<p class="t-caption text-ink-2">Identitas yang tampil pada slip gaji, invoice, dan laporan.</p>
+					</div>
+				</div>
+				<form method="post" action="/settings/company" class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+					@CsrfField(p)
+					<div>
+						<label for="company_name" class="t-caption mb-1.5 block text-ink-2">Nama perusahaan</label>
+						<input id="company_name" name="name" class="input" value={ all.Company.Name } { disabledAttr(!canWrite)... }></input>
+					</div>
+					<div>
+						<label for="company_legal" class="t-caption mb-1.5 block text-ink-2">Nama badan hukum</label>
+						<input id="company_legal" name="legal_name" class="input" value={ all.Company.LegalName } { disabledAttr(!canWrite)... }></input>
+					</div>
+					<div class="sm:col-span-2">
+						<label for="company_address" class="t-caption mb-1.5 block text-ink-2">Alamat</label>
+						<input id="company_address" name="address" class="input" value={ all.Company.Address } { disabledAttr(!canWrite)... }></input>
+					</div>
+					<div>
+						<label for="company_phone" class="t-caption mb-1.5 block text-ink-2">Telepon</label>
+						<input id="company_phone" name="phone" class="input" value={ all.Company.Phone } { disabledAttr(!canWrite)... }></input>
+					</div>
+					<div>
+						<label for="company_email" class="t-caption mb-1.5 block text-ink-2">Email</label>
+						<input id="company_email" name="email" type="email" class="input" value={ all.Company.Email } { disabledAttr(!canWrite)... }></input>
+					</div>
+					<div>
+						<label for="company_website" class="t-caption mb-1.5 block text-ink-2">Website</label>
+						<input id="company_website" name="website" class="input" value={ all.Company.Website } { disabledAttr(!canWrite)... }></input>
+					</div>
+					<div>
+						<label for="company_tz" class="t-caption mb-1.5 block text-ink-2">Zona waktu</label>
+						<input id="company_tz" name="timezone" class="input" value={ all.Company.Timezone } { disabledAttr(!canWrite)... }></input>
+					</div>
+					if canWrite {
+						<div class="sm:col-span-2">
+							<button type="submit" class="btn btn-primary">Simpan Perusahaan</button>
+						</div>
+					}
+				</form>
+			</section>
+
+			<!-- Geofence -->
+			<section id="geofence" class="card p-5 sm:p-6">
+				<div class="flex items-center gap-3">
+					<span class={ chipClass("success") }>@Icon("map-pin", "size-4.5")</span>
+					<div>
+						<h2 class="t-h2 text-ink">Lokasi &amp; Geofence Absensi</h2>
+						<p class="t-caption text-ink-2">Radius absensi kantor. Bila nonaktif, absensi tetap mencatat koordinat tanpa menolak.</p>
+					</div>
+				</div>
+				<form method="post" action="/settings/geofence" class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+					@CsrfField(p)
+					<label class="flex cursor-pointer items-center gap-2.5 t-body text-ink sm:col-span-2">
+						if all.Geofence.Enabled {
+							<input type="checkbox" name="enabled" value="1" class="size-4 rounded border-line accent-primary" checked { disabledAttr(!canWrite)... }></input>
+						} else {
+							<input type="checkbox" name="enabled" value="1" class="size-4 rounded border-line accent-primary" { disabledAttr(!canWrite)... }></input>
+						}
+						Aktifkan pembatasan radius absensi
+					</label>
+					<div>
+						<label for="geo_lat" class="t-caption mb-1.5 block text-ink-2">Latitude kantor</label>
+						<input id="geo_lat" name="lat" class="input tabular-nums" value={ formatFloat(all.Geofence.Lat) } { disabledAttr(!canWrite)... }></input>
+					</div>
+					<div>
+						<label for="geo_lng" class="t-caption mb-1.5 block text-ink-2">Longitude kantor</label>
+						<input id="geo_lng" name="lng" class="input tabular-nums" value={ formatFloat(all.Geofence.Lng) } { disabledAttr(!canWrite)... }></input>
+					</div>
+					<div>
+						<label for="geo_radius" class="t-caption mb-1.5 block text-ink-2">Radius (meter)</label>
+						<input id="geo_radius" name="radius_m" class="input tabular-nums" value={ itoa(all.Geofence.RadiusM) } { disabledAttr(!canWrite)... }></input>
+					</div>
+					<div>
+						<label for="geo_mode" class="t-caption mb-1.5 block text-ink-2">Bila di luar radius</label>
+						<select id="geo_mode" name="mode" class="input" { disabledAttr(!canWrite)... }>
+							if all.Geofence.Mode == "block" {
+								<option value="flag">Catat &amp; tandai (flag)</option>
+								<option value="block" selected>Tolak absensi</option>
+							} else {
+								<option value="flag" selected>Catat &amp; tandai (flag)</option>
+								<option value="block">Tolak absensi</option>
+							}
+						</select>
+					</div>
+					if canWrite {
+						<div class="sm:col-span-2">
+							<button type="submit" class="btn btn-primary">Simpan Geofence</button>
+						</div>
+					}
+				</form>
+			</section>
+
+			<!-- Payroll -->
+			<section id="payroll" class="card p-5 sm:p-6">
+				<div class="flex items-center gap-3">
+					<span class={ chipClass("warning") }>@Icon("wallet", "size-4.5")</span>
+					<div>
+						<h2 class="t-h2 text-ink">Aturan Payroll</h2>
+						<p class="t-caption text-ink-2">Denda keterlambatan (flat) dan pembagi potongan absen. Dapat diubah Owner, Admin, dan HR.</p>
+					</div>
+				</div>
+				<form method="post" action="/settings/payroll" class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+					@CsrfField(p)
+					<div>
+						<label for="late_fine" class="t-caption mb-1.5 block text-ink-2">Denda terlambat (Rp, flat)</label>
+						<input id="late_fine" name="late_fine_amount" class="input tabular-nums" value={ itoa64(all.Payroll.LateFineAmount) } { disabledAttr(!canWrite)... }></input>
+					</div>
+					<div>
+						<label for="absence_divisor" class="t-caption mb-1.5 block text-ink-2">Pembagi absen (hari kerja)</label>
+						<select id="absence_divisor" name="absence_divisor" class="input" { disabledAttr(!canWrite)... }>
+							if all.Payroll.AbsenceDivisor == 26 {
+								<option value="22">22 hari</option>
+								<option value="26" selected>26 hari</option>
+							} else {
+								<option value="22" selected>22 hari</option>
+								<option value="26">26 hari</option>
+							}
+						</select>
+					</div>
+					<div>
+						<label for="payroll_day" class="t-caption mb-1.5 block text-ink-2">Tanggal penyiapan payroll</label>
+						<input id="payroll_day" name="payroll_day" class="input tabular-nums" value={ itoa(all.Payroll.PayrollDay) } { disabledAttr(!canWrite)... }></input>
+					</div>
+					if canWrite {
+						<div class="sm:col-span-3">
+							<button type="submit" class="btn btn-primary">Simpan Aturan Payroll</button>
+						</div>
+					}
+				</form>
+			</section>
+
+			<!-- Attendance -->
+			<section id="attendance" class="card p-5 sm:p-6">
+				<div class="flex items-center gap-3">
+					<span class={ chipClass("primary") }>@Icon("calendar-check", "size-4.5")</span>
+					<div>
+						<h2 class="t-h2 text-ink">Aturan Absensi</h2>
+						<p class="t-caption text-ink-2">Selfie wajib dan peran yang boleh absen offline di lapangan.</p>
+					</div>
+				</div>
+				<form method="post" action="/settings/attendance" class="mt-5 space-y-4">
+					@CsrfField(p)
+					<label class="flex cursor-pointer items-center gap-2.5 t-body text-ink">
+						if all.Attendance.SelfieRequired {
+							<input type="checkbox" name="selfie_required" value="1" class="size-4 rounded border-line accent-primary" checked { disabledAttr(!canWrite)... }></input>
+						} else {
+							<input type="checkbox" name="selfie_required" value="1" class="size-4 rounded border-line accent-primary" { disabledAttr(!canWrite)... }></input>
+						}
+						Wajib selfie saat clock-in / clock-out
+					</label>
+					<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+						<div>
+							<label for="grace_minutes" class="t-caption mb-1.5 block text-ink-2">Toleransi keterlambatan (menit)</label>
+							<input id="grace_minutes" name="grace_minutes" class="input tabular-nums" value={ itoa(all.Attendance.GraceMinutes) } { disabledAttr(!canWrite)... }></input>
+						</div>
+						<div>
+							<span class="t-caption mb-2 block text-ink-2">Peran dengan absensi offline</span>
+							<div class="flex flex-wrap gap-x-5 gap-y-2">
+								for _, roleCode := range []string{"technician", "freelance", "staff", "hr_admin", "admin_cs"} {
+									<label class="flex cursor-pointer items-center gap-2 t-body text-ink">
+										if containsString(all.Attendance.OfflineRoles, roleCode) {
+											<input type="checkbox" name="offline_roles" value={ roleCode } class="size-4 rounded border-line accent-primary" checked { disabledAttr(!canWrite)... }></input>
+										} else {
+											<input type="checkbox" name="offline_roles" value={ roleCode } class="size-4 rounded border-line accent-primary" { disabledAttr(!canWrite)... }></input>
+										}
+										{ roleCode }
+									</label>
+								}
+							</div>
+						</div>
+					</div>
+					if canWrite {
+						<button type="submit" class="btn btn-primary">Simpan Aturan Absensi</button>
+					}
+				</form>
+			</section>
+
+			<!-- WhatsApp moved to its own pages -->
+			<section id="whatsapp" class="card p-5 sm:p-6">
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<div class="flex items-center gap-3">
+						<span class={ chipClass("success") }>@Icon("message-circle", "size-4.5")</span>
+						<div>
+							<h2 class="t-h2 text-ink">WhatsApp</h2>
+							<p class="t-caption text-ink-2">
+								Konfigurasi gateway, template pesan, dan log pengiriman kini punya halaman sendiri.
+							</p>
+						</div>
+					</div>
+					<div class="flex flex-wrap items-center gap-2">
+						<a href="/settings/whatsapp" class="btn btn-primary">Buka Pengaturan WhatsApp</a>
+					</div>
+				</div>
+			</section>
+
+			<!-- Alur Persetujuan -->
+			<section id="approvals" class="card p-5 sm:p-6">
+				<div class="flex items-center gap-3">
+					<span class={ chipClass("primary") }>@Icon("clipboard-check", "size-4.5")</span>
+					<div>
+						<h2 class="t-h2 text-ink">Alur Persetujuan</h2>
+						<p class="t-caption text-ink-2">
+							Urutan penyetuju per jenis pengajuan (berjenjang). Tahap yang dikosongkan diabaikan,
+							dan Owner selalu dapat menyetujui sebagai jalan keluar operasional.
+						</p>
+					</div>
+				</div>
+				<form method="post" action="/settings/approvals" class="mt-5 space-y-4">
+					@CsrfField(p)
+					for _, spec := range approvalTypeSpecs(flows) {
+						<div class="rounded-xl border border-line p-4">
+							<div class="t-body flex items-center gap-2 font-medium text-ink">
+								@Icon(requestIcon(spec.Type), "size-4")
+								{ spec.Label }
+							</div>
+							<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+								for i, selected := range spec.Levels {
+									<div>
+										<label for={ "flow_" + spec.Type + "_" + itoa(i+1) } class="t-caption mb-1.5 block text-ink-2">Tahap { itoa(i+1) }</label>
+										<select id={ "flow_" + spec.Type + "_" + itoa(i+1) } name={ "flow_" + spec.Type } class="input" { disabledAttr(!canWrite)... }>
+											<option value="" { selectedAttr(selected == "")... }>— tidak dipakai —</option>
+											for _, role := range roles {
+												<option value={ role.Code } { selectedAttr(role.Code == selected)... }>{ role.Name }</option>
+											}
+										</select>
+									</div>
+								}
+							</div>
+						</div>
+					}
+					if canWrite {
+						<div>
+							<button type="submit" class="btn btn-primary">Simpan Alur Persetujuan</button>
+						</div>
+					}
+				</form>
+			</section>
+
+			<!-- Numbering -->
+			<section id="numbering" class="card overflow-hidden">
+				<div class="flex items-center gap-3 p-5 sm:p-6 sm:pb-4">
+					<span class={ chipClass("neutral") }>@Icon("receipt", "size-4.5")</span>
+					<div>
+						<h2 class="t-h2 text-ink">Penomoran Dokumen</h2>
+						<p class="t-caption text-ink-2">Prefix dan panjang nomor untuk pelanggan, tiket, SO/WO, invoice, dan aset.</p>
+					</div>
+				</div>
+				<form method="post" action="/settings/numbering">
+					@CsrfField(p)
+					<div class="overflow-x-auto">
+						<table class="w-full min-w-[560px] border-collapse">
+							<thead>
+								<tr>
+									<th class="table-th">Dokumen</th>
+									<th class="table-th">Prefix</th>
+									<th class="table-th">Panjang angka</th>
+									<th class="table-th">Reset tiap tahun</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, seq := range all.Sequences {
+									<tr class="table-row">
+										<td class="table-td">
+											<span class="font-medium text-ink">{ seq.Code }</span>
+										</td>
+										<td class="table-td">
+											<input type="hidden" name="seq_code" value={ seq.Code }></input>
+											<input name={ "seq_prefix_" + seq.Code } class="input w-32! py-1.5!" value={ seq.Prefix } { disabledAttr(!canWrite)... }></input>
+										</td>
+										<td class="table-td">
+											<input name={ "seq_padding_" + seq.Code } class="input w-24! py-1.5! tabular-nums" value={ itoa(seq.Padding) } { disabledAttr(!canWrite)... }></input>
+										</td>
+										<td class="table-td">
+											if seq.ResetYearly {
+												<input type="checkbox" name={ "seq_reset_" + seq.Code } value="1" class="size-4 rounded border-line accent-primary" checked { disabledAttr(!canWrite)... }></input>
+											} else {
+												<input type="checkbox" name={ "seq_reset_" + seq.Code } value="1" class="size-4 rounded border-line accent-primary" { disabledAttr(!canWrite)... }></input>
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					if canWrite {
+						<div class="flex justify-end border-t border-line p-5">
+							<button type="submit" class="btn btn-primary">Simpan Penomoran</button>
+						</div>
+					}
+				</form>
+			</section>
+		</div>
+	</div>
+}

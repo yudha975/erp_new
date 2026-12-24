@@ -1,0 +1,57 @@
+package views
+
+import (
+	"net/url"
+
+	"axerp/internal/platform/pagination"
+)
+
+// Pager is the footer under a list: the row range, the page-size selector and the page
+// links. Every link is rebuilt from the current query, so the active filters survive a
+// page change — a pager that drops them shows page 2 of a different list.
+templ Pager(p pagination.Params, base string, query url.Values) {
+	if p.Total > 0 {
+		<div class="flex flex-wrap items-center justify-between gap-3 border-t border-line p-4">
+			<span class="t-caption text-ink-2">{ p.Label() }</span>
+
+			<div class="flex flex-wrap items-center gap-2">
+				<div class="flex items-center gap-1">
+					for _, size := range pagination.AllowedPerPage {
+						<a href={ templ.SafeURL(p.WithPerPage(base, query, size)) } class={ pagerSizeClass(p.PerPage == size) }>{ itoa(size) }</a>
+					}
+				</div>
+
+				<div class="flex flex-wrap items-center gap-1">
+					if p.HasPrev() {
+						<a href={ templ.SafeURL(p.WithPage(base, query, p.Page-1)) } class="btn btn-ghost py-1!">Sebelumnya</a>
+					} else {
+						<span class="btn btn-ghost py-1! cursor-not-allowed opacity-40">Sebelumnya</span>
+					}
+
+					for _, n := range p.Window() {
+						if n == 0 {
+							<span class="t-caption px-1 text-ink-3">…</span>
+						} else if n == p.Page {
+							<span class="btn btn-primary py-1!" aria-current="page">{ itoa(n) }</span>
+						} else {
+							<a href={ templ.SafeURL(p.WithPage(base, query, n)) } class="btn btn-ghost py-1!">{ itoa(n) }</a>
+						}
+					}
+
+					if p.HasNext() {
+						<a href={ templ.SafeURL(p.WithPage(base, query, p.Page+1)) } class="btn btn-ghost py-1!">Berikutnya</a>
+					} else {
+						<span class="btn btn-ghost py-1! cursor-not-allowed opacity-40">Berikutnya</span>
+					}
+				</div>
+			</div>
+		</div>
+	}
+}
+
+func pagerSizeClass(active bool) string {
+	if active {
+		return "btn btn-primary py-1! px-2.5!"
+	}
+	return "btn btn-ghost py-1! px-2.5!"
+}

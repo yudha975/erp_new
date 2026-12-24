@@ -1,0 +1,395 @@
+package views
+
+import (
+	"axerp/internal/modules/customers"
+	"axerp/internal/modules/inventory"
+)
+
+// AssetsPage is the company asset registry.
+templ AssetsPage(p Page, data AssetsPageData) {
+	@Layout(p, assetsBody(p, data))
+}
+
+templ assetsBody(p Page, data AssetsPageData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Aset Perusahaan</h1>
+				<p class="t-body mt-1 text-ink-2">Router, modem, dan perangkat lain — beserta pelanggan tempat perangkat terpasang.</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				if data.CanManage {
+					<a href="/assets/master" class="btn btn-ghost">
+						@Icon("settings", "size-4")
+						Kategori Aset
+					</a>
+					<a href="/assets/new" class="btn btn-primary">
+						@Icon("plus", "size-4")
+						Tambah Aset
+					</a>
+				}
+			</div>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 lg:grid-cols-5">
+			@recapStat("Total Aset", itoa(data.Stats.Total), "primary")
+			@recapStat("Terpasang", itoa(data.Stats.Installed), "success")
+			@recapStat("Rusak", itoa(data.Stats.Rusak), "warning")
+			@recapStat("Hilang", itoa(data.Stats.Hilang), "danger")
+			@recapStat("Nilai Aset", rupiah(data.Stats.Value), "neutral")
+		</div>
+
+		<div class="card mt-5 overflow-hidden">
+			<form method="get" action="/assets" class="no-print grid grid-cols-1 items-end gap-3 border-b border-line p-5 sm:grid-cols-2 lg:grid-cols-4">
+				<div class="lg:col-span-2">
+					<label for="q" class="t-caption mb-1.5 block text-ink-2">Cari</label>
+					<div class="relative">
+						<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3">
+							@Icon("search", "size-4")
+						</span>
+						<input id="q" name="q" value={ data.Filter.Search } class="input pl-9" placeholder="Nama, kode, serial, atau pelanggan…"></input>
+					</div>
+				</div>
+				<div>
+					<label for="condition" class="t-caption mb-1.5 block text-ink-2">Kondisi</label>
+					<select id="condition" name="condition" class="input">
+						<option value="" { selectedAttr(data.Filter.Condition == "")... }>Semua</option>
+						for _, option := range []string{"aktif", "rusak", "hilang"} {
+							<option value={ option } { selectedAttr(data.Filter.Condition == option)... }>{ inventory.ConditionLabel(option) }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="placement" class="t-caption mb-1.5 block text-ink-2">Penempatan</label>
+					<select id="placement" name="placement" class="input">
+						<option value="" { selectedAttr(data.Filter.Placement == "")... }>Semua</option>
+						<option value="installed" { selectedAttr(data.Filter.Placement == "installed")... }>Terpasang di pelanggan</option>
+						<option value="warehouse" { selectedAttr(data.Filter.Placement == "warehouse")... }>Di gudang</option>
+					</select>
+				</div>
+				<div class="flex items-center gap-2 sm:col-span-2 lg:col-span-4">
+					<button type="submit" class="btn btn-primary">
+						@Icon("filter", "size-4")
+						Terapkan
+					</button>
+					<a href="/assets" class="btn btn-ghost">Reset</a>
+				</div>
+			</form>
+
+			if len(data.Assets) == 0 {
+				@EmptyState("hard-drive", "Belum ada aset", "Tambahkan aset pertama atau ubah filter pencarian.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[1000px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Aset</th>
+								<th class="table-th">Kategori</th>
+								<th class="table-th">Serial</th>
+								<th class="table-th">Penempatan</th>
+								<th class="table-th">Sejak</th>
+								<th class="table-th">Nilai</th>
+								<th class="table-th">Kondisi</th>
+								<th class="table-th aksi-col text-right">Aksi</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, a := range data.Assets {
+								<tr class="table-row">
+									<td class="table-td">
+										<div class="font-medium text-ink">{ a.Name }</div>
+										<div class="t-caption text-ink-3">{ a.Code }{ brandSuffix(a) }</div>
+									</td>
+									<td class="table-td text-ink-2">{ emptyDash(a.CategoryName) }</td>
+									<td class="table-td font-mono text-[12px] text-ink-2">{ emptyDash(a.SerialNo) }</td>
+									<td class="table-td">
+										if a.CustomerName != "" {
+											<a href={ templ.SafeURL("/customers/" + itoa64(*a.CustomerID)) } class="text-primary">{ a.CustomerName }</a>
+											<div class="t-caption text-ink-3">{ a.CustomerCode }</div>
+										} else {
+											<span class="text-ink-2">{ assetPlacement(a) }</span>
+										}
+									</td>
+									<td class="table-td whitespace-nowrap tabular-nums text-ink-2">
+										if a.AssignedSince != nil {
+											{ *a.AssignedSince }
+										} else {
+											<span class="text-ink-3">—</span>
+										}
+									</td>
+									<td class="table-td tabular-nums text-ink-2">{ rupiah(a.Cost) }</td>
+									<td class="table-td">@StatusBadge(inventory.ConditionLabel(a.Condition), inventory.ConditionTone(a.Condition))</td>
+									<td class="table-td text-right">
+										<a href={ templ.SafeURL("/assets/" + itoa64(a.ID)) } class="btn btn-ghost py-1.5!">Detail</a>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+					@Pager(data.Pager, "/assets", data.Query)
+			}
+		</div>
+	</div>
+}
+
+// AssetFormPage creates or edits an asset, assigns it to a customer and shows
+// the full placement history.
+templ AssetFormPage(p Page, asset *inventory.Asset, categories []inventory.AssetCategory, customers []customers.Customer, history []inventory.AssetAssignment, canManage bool) {
+	@Layout(p, assetFormBody(p, asset, categories, customers, history, canManage))
+}
+
+templ assetFormBody(p Page, asset *inventory.Asset, categories []inventory.AssetCategory, customers []customers.Customer, history []inventory.AssetAssignment, canManage bool) {
+	<div class="mx-auto max-w-5xl">
+		<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">{ assetFormTitle(asset) }</h1>
+				<p class="t-body mt-1 text-ink-2">
+					if asset != nil {
+						{ asset.Code } · { assetPlacement(*asset) }
+					} else {
+						Kode aset dibuat otomatis bila dikosongkan.
+					}
+				</p>
+			</div>
+			<div class="flex items-center gap-2">
+				if asset != nil {
+					@StatusBadge(inventory.ConditionLabel(asset.Condition), inventory.ConditionTone(asset.Condition))
+				}
+				<a href="/assets" class="btn btn-ghost">Kembali</a>
+			</div>
+		</div>
+
+		<form method="post" action={ templ.SafeURL(assetFormAction(asset)) } enctype="multipart/form-data" class="space-y-5">
+			@CsrfField(p)
+			<fieldset { disabledAttr(!canManage)... } class="space-y-5">
+			<div class="card p-5 sm:p-6">
+				<h2 class="t-h2 text-ink">Data Aset</h2>
+				<div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+					<div class="lg:col-span-2">
+						<label for="name" class="t-caption mb-1.5 block text-ink-2">Nama aset</label>
+						<input id="name" name="name" class="input" value={ assetName(asset) } required></input>
+					</div>
+					<div>
+						<label for="code" class="t-caption mb-1.5 block text-ink-2">Kode <span class="text-ink-3">(opsional)</span></label>
+						<input id="code" name="code" class="input font-mono" value={ assetCode(asset) } placeholder="otomatis"></input>
+					</div>
+					<div>
+						<label for="category_id" class="t-caption mb-1.5 block text-ink-2">Kategori</label>
+						<select id="category_id" name="category_id" class="input">
+							<option value="0">—</option>
+							for _, c := range categories {
+								<option value={ itoa64(c.ID) } { selectedAttr(assetCategoryID(asset) == c.ID)... }>{ c.Name }</option>
+							}
+						</select>
+					</div>
+					<div>
+						<label for="serial_no" class="t-caption mb-1.5 block text-ink-2">Serial number</label>
+						<input id="serial_no" name="serial_no" class="input font-mono" value={ assetSerial(asset) }></input>
+					</div>
+					<div>
+						<label for="brand" class="t-caption mb-1.5 block text-ink-2">Merek / tipe</label>
+						<input id="brand" name="brand" class="input" value={ assetBrand(asset) } placeholder="mis. ZTE F670L"></input>
+					</div>
+					<div>
+						<label for="purchase_date" class="t-caption mb-1.5 block text-ink-2">Tanggal pembelian</label>
+						<input id="purchase_date" name="purchase_date" type="date" class="input tabular-nums" value={ assetPurchaseDate(asset) }></input>
+					</div>
+					<div>
+						<label for="cost" class="t-caption mb-1.5 block text-ink-2">Nilai perolehan (Rp)</label>
+						<input id="cost" name="cost" class="input tabular-nums" value={ assetCost(asset) } placeholder="0"></input>
+					</div>
+					<div>
+						<label for="condition" class="t-caption mb-1.5 block text-ink-2">Kondisi</label>
+						<select id="condition" name="condition" class="input">
+							for _, option := range []string{"aktif", "rusak", "hilang"} {
+								<option value={ option } { selectedAttr(assetCondition(asset) == option)... }>{ inventory.ConditionLabel(option) }</option>
+							}
+						</select>
+					</div>
+					<div>
+						<label for="warehouse" class="t-caption mb-1.5 block text-ink-2">Lokasi / gudang</label>
+						<input id="warehouse" name="warehouse" class="input" value={ assetWarehouse(asset) } placeholder="mis. Gudang Utama"></input>
+					</div>
+					<div>
+						<label for="attachment" class="t-caption mb-1.5 block text-ink-2">Foto aset</label>
+						<input id="attachment" name="attachment" type="file" class="input py-2!" accept="image/*"></input>
+					</div>
+					if asset != nil && asset.PhotoID != nil {
+						<div>
+							<span class="t-caption mb-1.5 block text-ink-2">Foto tersimpan</span>
+							<a href={ templ.SafeURL("/files/" + itoa64(*asset.PhotoID)) } target="_blank" rel="noopener">
+								<img src={ "/files/" + itoa64(*asset.PhotoID) } alt="Foto aset" class="h-20 rounded-xl border border-line object-cover"></img>
+							</a>
+						</div>
+					}
+					<div class="lg:col-span-3">
+						<label for="notes" class="t-caption mb-1.5 block text-ink-2">Catatan</label>
+						<input id="notes" name="notes" class="input" value={ assetNotes(asset) }></input>
+					</div>
+				</div>
+			</div>
+			<div class="flex flex-wrap items-center justify-end gap-2">
+				<a href="/assets" class="btn btn-ghost">Batal</a>
+				if canManage {
+					<button type="submit" class="btn btn-primary">Simpan Aset</button>
+				}
+			</div>
+			</fieldset>
+		</form>
+
+		if asset != nil {
+			<div class="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+				<div class="card p-5 sm:p-6">
+					<h2 class="t-h2 text-ink">Penempatan</h2>
+					if asset.CustomerID != nil {
+						<p class="t-body mt-2 text-ink-2">
+							Terpasang di <a href={ templ.SafeURL("/customers/" + itoa64(*asset.CustomerID)) } class="text-primary font-medium">{ asset.CustomerName }</a>
+							if asset.AssignedSince != nil {
+								<span> sejak { *asset.AssignedSince }</span>
+							}
+						</p>
+						if canManage {
+							<form method="post" action={ templ.SafeURL("/assets/" + itoa64(asset.ID) + "/return") } class="mt-4 space-y-3" onsubmit="return confirm('Tarik aset ini kembali ke gudang?')">
+								@CsrfField(p)
+								<label class="block">
+									<span class="t-caption mb-1.5 block text-ink-2">Kondisi saat ditarik</span>
+									<select name="condition" class="input">
+										<option value="aktif">Aktif (baik)</option>
+										<option value="rusak">Rusak</option>
+										<option value="hilang">Hilang</option>
+									</select>
+								</label>
+								<label class="block">
+									<span class="t-caption mb-1.5 block text-ink-2">Catatan</span>
+									<input name="note" class="input" placeholder="mis. ditarik karena upgrade paket"></input>
+								</label>
+								<button type="submit" class="btn btn-ghost">Tarik ke Gudang</button>
+							</form>
+						}
+					} else if canManage {
+						<form method="post" action={ templ.SafeURL("/assets/" + itoa64(asset.ID) + "/assign") } class="mt-4 space-y-3">
+							@CsrfField(p)
+							<label class="block">
+								<span class="t-caption mb-1.5 block text-ink-2">Pasang di pelanggan</span>
+								<select name="customer_id" class="input" required>
+									<option value="">— pilih pelanggan —</option>
+									for _, c := range customers {
+										<option value={ itoa64(c.ID) }>{ c.Name } ({ c.Code })</option>
+									}
+								</select>
+							</label>
+							<label class="block">
+								<span class="t-caption mb-1.5 block text-ink-2">Catatan</span>
+								<input name="note" class="input" placeholder="mis. pemasangan PSB 29 Sep"></input>
+							</label>
+							<button type="submit" class="btn btn-primary">Tempatkan</button>
+						</form>
+						<p class="t-caption mt-3 text-ink-3">
+							Aset yang dipasang lewat Work Order (M9) akan otomatis tercatat di sini.
+						</p>
+					} else {
+						<p class="t-body mt-2 text-ink-2">Aset ini ada di { assetPlacement(*asset) }.</p>
+					}
+				</div>
+
+				<div class="card p-5 sm:p-6">
+					<h2 class="t-h2 text-ink">Riwayat Penempatan</h2>
+					if len(history) == 0 {
+						<p class="t-body mt-3 text-ink-2">Belum ada riwayat penempatan.</p>
+					} else {
+						<div class="mt-3 space-y-2">
+							for _, h := range history {
+								<div class="rounded-xl border border-line bg-surface-2 p-3">
+									<div class="flex flex-wrap items-center justify-between gap-2">
+										<span class="t-body text-ink">{ emptyDash(h.CustomerName) }</span>
+										if h.ReturnedAt == nil {
+											@StatusBadge("Masih terpasang", "success")
+										} else {
+											@StatusBadge("Ditarik", "neutral")
+										}
+									</div>
+									<div class="t-caption mt-1 text-ink-3">
+										{ h.AssignedAt }
+										if h.ReturnedAt != nil {
+											<span> → { *h.ReturnedAt }</span>
+										}
+										if h.ConditionBack != "" {
+											<span> · kondisi kembali: { inventory.ConditionLabel(h.ConditionBack) }</span>
+										}
+										<span> · oleh { h.Actor }</span>
+									</div>
+									if h.Note != "" {
+										<p class="t-caption mt-1 text-ink-2">{ h.Note }</p>
+									}
+								</div>
+							}
+						</div>
+					}
+				</div>
+			</div>
+
+			if canManage {
+				<div class="card mt-5 p-5 sm:p-6">
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<div>
+							<h2 class="t-h2 text-ink">Arsipkan Aset</h2>
+							<p class="t-caption mt-1 text-ink-2">Aset hilang dari daftar aktif; riwayat penempatan tetap tersimpan.</p>
+						</div>
+						<form method="post" action={ templ.SafeURL("/assets/" + itoa64(asset.ID) + "/archive") } onsubmit="return confirm('Arsipkan aset ini?')">
+							@CsrfField(p)
+							<button type="submit" class="btn btn-ghost text-danger">Arsipkan</button>
+						</form>
+					</div>
+				</div>
+			}
+		}
+	</div>
+}
+
+// AssetMasterPage manages asset categories.
+templ AssetMasterPage(p Page, categories []inventory.AssetCategory) {
+	@Layout(p, assetMasterBody(p, categories))
+}
+
+templ assetMasterBody(p Page, categories []inventory.AssetCategory) {
+	<div class="mx-auto max-w-3xl">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Kategori Aset</h1>
+				<p class="t-body mt-1 text-ink-2">Kelompok perangkat, misalnya Modem, Router, atau Perangkat Aktif.</p>
+			</div>
+			<a href="/assets" class="btn btn-ghost">Ke Daftar Aset</a>
+		</div>
+
+		<section class="card p-5">
+			<form method="post" action="/assets/categories" class="flex flex-wrap items-end gap-3">
+				@CsrfField(p)
+				<label class="block min-w-[220px] flex-1">
+					<span class="t-caption mb-1.5 block text-ink-2">Nama kategori baru</span>
+					<input name="name" class="input" placeholder="mis. Router" required></input>
+				</label>
+				<button type="submit" class="btn btn-primary">Tambah Kategori</button>
+			</form>
+
+			if len(categories) == 0 {
+				<p class="t-body mt-4 text-ink-2">Belum ada kategori aset.</p>
+			} else {
+				<div class="mt-4 divide-y divide-line border-t border-line">
+					for _, c := range categories {
+						<form method="post" action="/assets/categories" class="flex flex-wrap items-end gap-3 py-3">
+							@CsrfField(p)
+							<input type="hidden" name="id" value={ itoa64(c.ID) }></input>
+							<label class="block min-w-[220px] flex-1">
+								<span class="t-caption mb-1.5 block text-ink-2">{ itoa(c.Assets) } aset</span>
+								<input name="name" class="input" value={ c.Name }></input>
+							</label>
+							<button type="submit" class="btn btn-ghost py-1.5!">Simpan</button>
+							<button type="submit" formaction={ templ.SafeURL("/assets/categories/" + itoa64(c.ID) + "/delete") } class="btn btn-ghost py-1.5! text-danger" onclick="return confirm('Hapus kategori ini?')">Hapus</button>
+						</form>
+					}
+				</div>
+			}
+		</section>
+	</div>
+}

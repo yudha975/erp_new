@@ -1,0 +1,633 @@
+package views
+
+import (
+	"axerp/internal/modules/requests"
+)
+
+// RequestsMinePage is the employee self-service page: leave balance, my
+// requests, and the three submission forms.
+templ RequestsMinePage(p Page, data RequestsPageData) {
+	@Layout(p, requestsMineBody(p, data))
+}
+
+templ requestsMineBody(p Page, data RequestsPageData) {
+	<div x-data="{ tab: 'leave' }">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Pengajuan</h1>
+				<p class="t-body mt-1 text-ink-2">Cuti, klaim biaya, dan kasbon dengan persetujuan berjenjang.</p>
+			</div>
+			if p.Can("hr.request.manage") {
+				<a href="/requests/approvals" class="btn btn-ghost">
+					@Icon("clipboard-list", "size-4")
+					Antrean Persetujuan
+				</a>
+			}
+		</div>
+
+		if data.HasEmployee && data.EmployeeIncomplete {
+			<div class="card mb-5 flex flex-wrap items-start gap-3 p-4 sm:p-5">
+				<span class="grid size-10 shrink-0 place-items-center rounded-xl bg-warning/10 text-warning">
+					@Icon("alert-triangle", "size-5")
+				</span>
+				<div class="min-w-0 flex-1">
+					<h2 class="t-h2 text-ink">Data kepegawaian Anda belum lengkap</h2>
+					<p class="t-body mt-1 text-ink-2">
+						Data dibuat otomatis saat pengajuan pertama. Jabatan, shift, dan gaji pokok akan dilengkapi HR,
+						sehingga saldo cuti dan perhitungan gaji baru muncul setelah itu.
+					</p>
+				</div>
+			</div>
+		}
+
+		if !data.HasEmployee {
+			<div class="card mb-5 flex flex-wrap items-start gap-3 p-5">
+				<span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+					@Icon("alert-triangle", "size-5")
+				</span>
+				<div class="min-w-0 flex-1">
+					<h2 class="t-h2 text-ink">Data karyawan Anda belum terdaftar</h2>
+					<p class="t-body mt-1 text-ink-2">
+						Anda tetap bisa mengajukan cuti, klaim, dan kasbon. Saat pengajuan pertama dikirim,
+						data kepegawaian dibuat otomatis dan HR akan melengkapinya.
+					</p>
+				</div>
+			</div>
+		}
+
+		<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+			if data.HasEmployee {
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Saldo Cuti Tahunan</h2>
+					<p class="t-caption mt-0.5 text-ink-2">{ data.Employee.Name } · kuota { itoa(data.Balance.Quota) } hari/tahun</p>
+					<div class="mt-4 flex items-end gap-3">
+						<span class="text-4xl font-bold tabular-nums text-ink">{ itoa(data.Balance.Remaining) }</span>
+						<span class="t-body mb-1 text-ink-2">hari tersisa</span>
+					</div>
+					<div class="mt-4 h-2 w-full overflow-hidden rounded-full bg-ink-3/15">
+						<div class={ barClass(balanceTone(data.Balance.Used, data.Balance.Quota)) } style={ "width: " + itoa(balancePct(data.Balance.Used, data.Balance.Quota)) + "%" }></div>
+					</div>
+					<p class="t-caption mt-2 text-ink-3">
+						Terpakai/diajukan: { itoa(data.Balance.Used) } hari · kuota { itoa(data.Balance.Quota) } hari
+					</p>
+				</div>
+			} else {
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Saldo Cuti Tahunan</h2>
+					<p class="t-body mt-2 text-ink-2">
+						Saldo cuti muncul setelah data kepegawaian Anda terdaftar.
+					</p>
+				</div>
+			}
+
+			<div class="card p-5 lg:col-span-2">
+					<h2 class="t-h2 text-ink">Alur Persetujuan</h2>
+					<p class="t-caption mt-0.5 text-ink-2">Dikonfigurasi oleh Owner di halaman Pengaturan.</p>
+					<div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+						for _, spec := range []struct {
+							Label string
+							Type  string
+						}{
+							{"Cuti", requests.TypeLeave},
+							{"Klaim", requests.TypeClaim},
+							{"Kasbon", requests.TypeKasbon},
+						} {
+							<div class="rounded-xl border border-line bg-surface-2 p-3.5">
+								<div class="t-caption flex items-center gap-1.5 text-ink-2">
+									@Icon(requestIcon(spec.Type), "size-3.5")
+									{ spec.Label }
+								</div>
+								<div class="t-body mt-1 text-ink">{ flowLabel(data.Flows[spec.Type]) }</div>
+							</div>
+						}
+					</div>
+				</div>
+			</div>
+
+			<div class="card mt-5">
+				<div class="flex flex-wrap gap-1.5 border-b border-line p-3">
+					<button type="button" class="btn py-1.5!" :class="tab === 'leave' ? 'btn-primary' : 'btn-ghost'" @click="tab = 'leave'">
+						@Icon("calendar-check", "size-4")
+						Ajukan Cuti
+					</button>
+					<button type="button" class="btn py-1.5!" :class="tab === 'claim' ? 'btn-primary' : 'btn-ghost'" @click="tab = 'claim'">
+						@Icon("receipt", "size-4")
+						Ajukan Klaim
+					</button>
+					<button type="button" class="btn py-1.5!" :class="tab === 'kasbon' ? 'btn-primary' : 'btn-ghost'" @click="tab = 'kasbon'">
+						@Icon("banknote", "size-4")
+						Ajukan Kasbon
+					</button>
+				</div>
+
+				<div x-show="tab === 'leave'" class="p-5">
+					<form method="post" action="/requests/leave" enctype="multipart/form-data" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+						@CsrfField(p)
+						<div>
+							<label for="leave_type" class="t-caption mb-1.5 block text-ink-2">Jenis cuti</label>
+							<select id="leave_type" name="leave_type" class="input">
+								<option value="annual">Cuti tahunan</option>
+								<option value="special">Cuti khusus</option>
+								<option value="sick">Sakit</option>
+								<option value="unpaid">Tanpa gaji</option>
+							</select>
+						</div>
+						<div>
+							<label for="attachment" class="t-caption mb-1.5 block text-ink-2">Lampiran <span class="text-ink-3">(surat dokter, opsional)</span></label>
+							<input id="attachment" name="attachment" type="file" class="input py-2!" accept="image/*,application/pdf"></input>
+						</div>
+						<div>
+							<label for="start_date" class="t-caption mb-1.5 block text-ink-2">Mulai</label>
+							<input id="start_date" name="start_date" type="date" class="input tabular-nums" value={ isoDate(timeNow()) } required></input>
+						</div>
+						<div>
+							<label for="end_date" class="t-caption mb-1.5 block text-ink-2">Selesai</label>
+							<input id="end_date" name="end_date" type="date" class="input tabular-nums" value={ isoDate(timeNow()) } required></input>
+						</div>
+						<div class="sm:col-span-2">
+							<label for="leave_reason" class="t-caption mb-1.5 block text-ink-2">Alasan</label>
+							<input id="leave_reason" name="reason" class="input" placeholder="mis. keperluan keluarga di luar kota" required></input>
+						</div>
+						<div class="sm:col-span-2">
+							<button type="submit" class="btn btn-primary">Kirim Pengajuan Cuti</button>
+						</div>
+					</form>
+				</div>
+
+				<div x-show="tab === 'claim'" x-cloak class="p-5">
+					<form method="post" action="/requests/claim" enctype="multipart/form-data" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+						@CsrfField(p)
+						<div>
+							<label for="category" class="t-caption mb-1.5 block text-ink-2">Kategori</label>
+							<select id="category" name="category" class="input">
+								for _, category := range claimCategories() {
+									<option value={ category }>{ category }</option>
+								}
+							</select>
+						</div>
+						<div>
+							<label for="amount" class="t-caption mb-1.5 block text-ink-2">Nominal (Rp)</label>
+							<input id="amount" name="amount" class="input tabular-nums" placeholder="150000" required></input>
+						</div>
+						<div>
+							<label for="expense_date" class="t-caption mb-1.5 block text-ink-2">Tanggal pengeluaran</label>
+							<input id="expense_date" name="expense_date" type="date" class="input tabular-nums" value={ isoDate(timeNow()) } required></input>
+						</div>
+						<div>
+							<label for="receipt" class="t-caption mb-1.5 block text-ink-2">Bukti <span class="text-danger">(wajib — foto/PDF)</span></label>
+							<input id="receipt" name="attachment" type="file" class="input py-2!" accept="image/*,application/pdf" required></input>
+						</div>
+						<div class="sm:col-span-2">
+							<label for="description" class="t-caption mb-1.5 block text-ink-2">Keterangan</label>
+							<input id="description" name="description" class="input" placeholder="mis. bensin kunjungan pelanggan Cibaduyut" required></input>
+						</div>
+						<div class="sm:col-span-2">
+							<button type="submit" class="btn btn-primary">Kirim Klaim</button>
+						</div>
+					</form>
+				</div>
+
+				<div x-show="tab === 'kasbon'" x-cloak class="p-5">
+					<form method="post" action="/requests/kasbon" class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+						@CsrfField(p)
+						<div>
+							<label for="principal" class="t-caption mb-1.5 block text-ink-2">Nominal kasbon (Rp)</label>
+							<input id="principal" name="principal" class="input tabular-nums" placeholder="2000000" required></input>
+						</div>
+						<div>
+							<label for="tenor_months" class="t-caption mb-1.5 block text-ink-2">Tenor (bulan)</label>
+							<select id="tenor_months" name="tenor_months" class="input">
+								for _, tenor := range []string{"1", "2", "3", "4", "6", "12"} {
+									<option value={ tenor }>{ tenor } bulan</option>
+								}
+							</select>
+						</div>
+						<div>
+							<label for="purpose" class="t-caption mb-1.5 block text-ink-2">Tujuan</label>
+							<input id="purpose" name="purpose" class="input" placeholder="mis. perbaikan motor operasional" required></input>
+						</div>
+						<p class="t-caption text-ink-2 sm:col-span-3">
+							Angsuran dihitung otomatis (nominal ÷ tenor) dan dipotong mulai payroll bulan berikutnya setelah disetujui.
+							Hanya satu kasbon berjalan yang diperbolehkan.
+						</p>
+						<div class="sm:col-span-3">
+							<button type="submit" class="btn btn-primary">Kirim Pengajuan Kasbon</button>
+						</div>
+					</form>
+				</div>
+			</div>
+
+			<div class="card mt-5">
+				<div class="p-5 pb-2">
+					@PanelTitle("Pengajuan Saya", "Status dan tahapan persetujuan")
+				</div>
+				if len(data.Mine) == 0 {
+					@EmptyState("clipboard-check", "Belum ada pengajuan", "Pengajuan cuti, klaim, atau kasbon akan tampil di sini.")
+				} else {
+					<div class="overflow-x-auto">
+						<table class="w-full min-w-[820px] border-collapse">
+							<thead>
+								<tr>
+									<th class="table-th">Tipe</th>
+									<th class="table-th">Ringkasan</th>
+									<th class="table-th">Nominal</th>
+									<th class="table-th">Diajukan</th>
+									<th class="table-th">Status</th>
+									<th class="table-th">Tahap</th>
+									<th class="table-th aksi-col text-right">Aksi</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, req := range data.Mine {
+									<tr class="table-row">
+										<td class="table-td">
+											<span class={ "inline-flex items-center gap-1.5 " + toneTextClass(requests.TypeTone(req.Type)) }>
+												@Icon(requestIcon(req.Type), "size-4")
+												{ requests.TypeLabel(req.Type) }
+											</span>
+										</td>
+										<td class="table-td">{ req.Title }</td>
+										<td class="table-td tabular-nums">{ amountLabel(req.Amount) }</td>
+										<td class="table-td whitespace-nowrap tabular-nums text-ink-2">{ requestDate(req.SubmittedAt) }</td>
+										<td class="table-td">@StatusBadge(requests.StatusLabel(req.Status), requests.StatusTone(req.Status))</td>
+										<td class="table-td text-ink-2">
+											if req.Status == "pending" {
+												{ currentApproverLabel(req) }
+											} else {
+												<span class="text-ink-3">—</span>
+											}
+										</td>
+										<td class="table-td text-right">
+											<a href={ templ.SafeURL("/requests/" + itoa64(req.ID)) } class="btn btn-ghost py-1.5!">Detail</a>
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+			</div>
+	</div>
+}
+
+// ApprovalsPage is the approver queue plus decision history.
+templ ApprovalsPage(p Page, data ApprovalsPageData) {
+	@Layout(p, approvalsBody(p, data))
+}
+
+templ approvalsBody(p Page, data ApprovalsPageData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Antrean Persetujuan</h1>
+				<p class="t-body mt-1 text-ink-2">Pengajuan yang menunggu keputusan Anda, beserta riwayat keputusan.</p>
+			</div>
+			<a href="/requests" class="btn btn-ghost">
+				@Icon("clipboard-check", "size-4")
+				Pengajuan Saya
+			</a>
+		</div>
+
+		<div class="card">
+			<div class="border-b border-line p-5">
+				<h2 class="t-h2 text-ink">Menunggu Keputusan Saya ({ itoa(len(data.Inbox)) })</h2>
+				<p class="t-caption mt-1 text-ink-2">Hanya tahap yang menjadi tanggung jawab peran Anda yang muncul di sini.</p>
+			</div>
+			if len(data.Inbox) == 0 {
+				@EmptyState("check-circle", "Tidak ada yang menunggu", "Semua pengajuan pada tahap Anda sudah diputuskan.")
+			} else {
+				<div class="divide-y divide-line">
+					for _, req := range data.Inbox {
+						<form method="post" action={ templ.SafeURL("/requests/" + itoa64(req.ID) + "/decide") } class="p-5">
+							@CsrfField(p)
+							<div class="flex flex-wrap items-start justify-between gap-4">
+								<div class="min-w-0">
+									<div class="flex flex-wrap items-center gap-2">
+										<span class={ "inline-flex items-center gap-1.5 " + toneTextClass(requests.TypeTone(req.Type)) }>
+											@Icon(requestIcon(req.Type), "size-4")
+											{ requests.TypeLabel(req.Type) }
+										</span>
+										<span class="t-body font-medium text-ink">{ req.Title }</span>
+									</div>
+									<p class="t-caption mt-1 text-ink-2">
+										{ req.EmployeeName } · { req.EmployeeNo }
+										if req.DepartmentName != "" {
+											<span> · { req.DepartmentName }</span>
+										}
+										<span> · diajukan { requestDate(req.SubmittedAt) } oleh { req.RequestedBy }</span>
+									</p>
+									<p class="t-caption mt-0.5 text-ink-3">
+										Tahap { itoa(req.CurrentLevel) } dari { itoa(len(req.Flow)) } · penyetuju: { requests.RoleLabel(req.CurrentApprovers[0]) }
+									</p>
+								</div>
+								<div class="text-right">
+									<div class="t-caption text-ink-2">Nominal</div>
+									<div class="t-body font-semibold tabular-nums text-ink">{ amountLabel(req.Amount) }</div>
+								</div>
+							</div>
+
+							<div class="mt-4 flex flex-wrap items-end gap-3">
+								<div class="min-w-[240px] flex-1">
+									<label for={ "note_" + itoa64(req.ID) } class="t-caption mb-1.5 block text-ink-2">Catatan (wajib bila menolak)</label>
+									<input id={ "note_" + itoa64(req.ID) } name="note" class="input py-2!" placeholder="mis. disetujui, sesuaikan tanggal dengan shift"></input>
+								</div>
+								<div class="flex items-center gap-2">
+									<a href={ templ.SafeURL("/requests/" + itoa64(req.ID)) } class="btn btn-ghost py-1.5!">Detail</a>
+									<button type="submit" name="decision" value="approve" class="btn btn-primary py-1.5!">Setujui</button>
+									<button type="submit" name="decision" value="reject" class="btn btn-ghost py-1.5! text-danger">Tolak</button>
+								</div>
+							</div>
+						</form>
+					}
+				</div>
+			}
+		</div>
+
+		<div class="card mt-5 overflow-hidden">
+			<form method="get" action="/requests/approvals" class="no-print flex flex-wrap items-end gap-3 border-b border-line p-5">
+				<div class="w-40">
+					<label for="status" class="t-caption mb-1.5 block text-ink-2">Status</label>
+					<select id="status" name="status" class="input">
+						<option value="" { selectedAttr(data.StatusFilter == "")... }>Semua</option>
+						for _, option := range []string{"pending", "approved", "rejected", "cancelled"} {
+							<option value={ option } { selectedAttr(data.StatusFilter == option)... }>{ requests.StatusLabel(option) }</option>
+						}
+					</select>
+				</div>
+				<div class="w-40">
+					<label for="type" class="t-caption mb-1.5 block text-ink-2">Tipe</label>
+					<select id="type" name="type" class="input">
+						<option value="" { selectedAttr(data.TypeFilter == "")... }>Semua</option>
+						for _, option := range []string{requests.TypeLeave, requests.TypeClaim, requests.TypeKasbon} {
+							<option value={ option } { selectedAttr(data.TypeFilter == option)... }>{ requests.TypeLabel(option) }</option>
+						}
+					</select>
+				</div>
+				<button type="submit" class="btn btn-primary">
+					@Icon("filter", "size-4")
+					Terapkan
+				</button>
+				<a href="/requests/approvals" class="btn btn-ghost">Reset</a>
+			</form>
+
+			if len(data.History) == 0 {
+				@EmptyState("clipboard-list", "Belum ada riwayat", "Riwayat pengajuan akan muncul di sini.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[880px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Tipe</th>
+								<th class="table-th">Karyawan</th>
+								<th class="table-th">Ringkasan</th>
+								<th class="table-th">Nominal</th>
+								<th class="table-th">Diajukan</th>
+								<th class="table-th">Status</th>
+								<th class="table-th">Diputuskan</th>
+								<th class="table-th aksi-col text-right">Aksi</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, req := range data.History {
+								<tr class="table-row">
+									<td class="table-td">{ requests.TypeLabel(req.Type) }</td>
+									<td class="table-td">
+										<div class="font-medium text-ink">{ req.EmployeeName }</div>
+										<div class="t-caption text-ink-3">{ req.EmployeeNo }</div>
+									</td>
+									<td class="table-td">{ req.Title }</td>
+									<td class="table-td tabular-nums">{ amountLabel(req.Amount) }</td>
+									<td class="table-td whitespace-nowrap tabular-nums text-ink-2">{ requestDate(req.SubmittedAt) }</td>
+									<td class="table-td">@StatusBadge(requests.StatusLabel(req.Status), requests.StatusTone(req.Status))</td>
+									<td class="table-td whitespace-nowrap tabular-nums text-ink-2">{ requestDateTime(req.DecidedAt) }</td>
+									<td class="table-td text-right">
+										<a href={ templ.SafeURL("/requests/" + itoa64(req.ID)) } class="btn btn-ghost py-1.5!">Detail</a>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+	</div>
+}
+
+// RequestDetailPage shows one request: payload, timeline and the actions.
+templ RequestDetailPage(p Page, data RequestDetailData) {
+	@Layout(p, requestDetailBody(p, data))
+}
+
+templ requestDetailBody(p Page, data RequestDetailData) {
+	<div class="mx-auto max-w-4xl">
+		<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+			<div>
+				<div class="flex flex-wrap items-center gap-2">
+					<span class="t-caption inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-ink-2">
+						@Icon(requestIcon(data.Detail.Request.Type), "size-3.5")
+						{ requests.TypeLabel(data.Detail.Request.Type) }
+					</span>
+					@StatusBadge(requests.StatusLabel(data.Detail.Request.Status), requests.StatusTone(data.Detail.Request.Status))
+				</div>
+				<h1 class="t-h1 mt-2 text-ink">{ data.Detail.Request.Title }</h1>
+				<p class="t-body mt-1 text-ink-2">
+					{ data.Detail.Request.EmployeeName } · { data.Detail.Request.EmployeeNo }
+					<span> · diajukan { requestDateTime(&data.Detail.Request.SubmittedAt) }</span>
+				</p>
+			</div>
+			<a href="/requests" class="btn btn-ghost">Kembali</a>
+		</div>
+
+		<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+			<div class="space-y-5 lg:col-span-2">
+				<div class="card p-5 sm:p-6">
+					<h2 class="t-h2 text-ink">Rincian</h2>
+
+					if data.Detail.Leave != nil {
+						<dl class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+							<div>
+								<dt class="t-caption text-ink-2">Jenis</dt>
+								<dd class="t-body text-ink">{ requests.LeaveTypeLabel(data.Detail.Leave.LeaveType) }</dd>
+							</div>
+							<div>
+								<dt class="t-caption text-ink-2">Mulai</dt>
+								<dd class="t-body tabular-nums text-ink">{ requestDate(data.Detail.Leave.StartDate) }</dd>
+							</div>
+							<div>
+								<dt class="t-caption text-ink-2">Selesai</dt>
+								<dd class="t-body tabular-nums text-ink">{ requestDate(data.Detail.Leave.EndDate) }</dd>
+							</div>
+							<div>
+								<dt class="t-caption text-ink-2">Jumlah hari kerja</dt>
+								<dd class="t-body tabular-nums text-ink">{ itoa(data.Detail.Leave.Days) } hari</dd>
+							</div>
+							<div class="col-span-2">
+								<dt class="t-caption text-ink-2">Alasan</dt>
+								<dd class="t-body text-ink">{ data.Detail.Leave.Reason }</dd>
+							</div>
+						</dl>
+						if data.Detail.Leave.AttachmentID != nil {
+							<a href={ templ.SafeURL("/files/" + itoa64(*data.Detail.Leave.AttachmentID)) } target="_blank" rel="noopener" class="btn btn-ghost mt-4">
+								@Icon("download", "size-4")
+								Buka Lampiran
+							</a>
+						}
+					}
+
+					if data.Detail.Claim != nil {
+						<dl class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+							<div>
+								<dt class="t-caption text-ink-2">Kategori</dt>
+								<dd class="t-body text-ink">{ data.Detail.Claim.Category }</dd>
+							</div>
+							<div>
+								<dt class="t-caption text-ink-2">Nominal</dt>
+								<dd class="t-body tabular-nums text-ink">{ rupiah(data.Detail.Claim.Amount) }</dd>
+							</div>
+							<div>
+								<dt class="t-caption text-ink-2">Tanggal pengeluaran</dt>
+								<dd class="t-body tabular-nums text-ink">{ requestDate(data.Detail.Claim.ExpenseDate) }</dd>
+							</div>
+							<div class="col-span-2 sm:col-span-3">
+								<dt class="t-caption text-ink-2">Keterangan</dt>
+								<dd class="t-body text-ink">{ data.Detail.Claim.Description }</dd>
+							</div>
+						</dl>
+						if data.Detail.Claim.ReceiptID != nil {
+							<a href={ templ.SafeURL("/files/" + itoa64(*data.Detail.Claim.ReceiptID)) } target="_blank" rel="noopener" class="btn btn-ghost mt-4">
+								@Icon("download", "size-4")
+								Buka Bukti
+							</a>
+						}
+					}
+
+					if data.Detail.Kasbon != nil {
+						<dl class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+							<div>
+								<dt class="t-caption text-ink-2">Nominal</dt>
+								<dd class="t-body tabular-nums text-ink">{ rupiah(data.Detail.Kasbon.Principal) }</dd>
+							</div>
+							<div>
+								<dt class="t-caption text-ink-2">Tenor</dt>
+								<dd class="t-body tabular-nums text-ink">{ itoa(data.Detail.Kasbon.TenorMonths) } bulan</dd>
+							</div>
+							<div>
+								<dt class="t-caption text-ink-2">Angsuran / bulan</dt>
+								<dd class="t-body tabular-nums text-ink">{ rupiah(data.Detail.Kasbon.Installment) }</dd>
+							</div>
+							<div>
+								<dt class="t-caption text-ink-2">Sisa</dt>
+								<dd class="t-body tabular-nums text-ink">{ rupiah(data.Detail.Kasbon.Remaining) }</dd>
+							</div>
+							<div>
+								<dt class="t-caption text-ink-2">Status kasbon</dt>
+								<dd class="t-body text-ink">{ requests.KasbonStatusLabel(data.Detail.Kasbon.Status) }</dd>
+							</div>
+							<div class="col-span-2 sm:col-span-3">
+								<dt class="t-caption text-ink-2">Tujuan</dt>
+								<dd class="t-body text-ink">{ data.Detail.Kasbon.Purpose }</dd>
+							</div>
+						</dl>
+
+						if len(data.Detail.Kasbon.Installments) > 0 {
+							<div class="mt-5">
+								<h3 class="t-caption mb-2 uppercase tracking-wider text-ink-2">Jadwal Angsuran</h3>
+								<div class="overflow-hidden rounded-xl border border-line">
+									<table class="w-full border-collapse">
+										<thead>
+											<tr>
+												<th class="table-th">Periode</th>
+												<th class="table-th">Angsuran</th>
+												<th class="table-th">Status</th>
+											</tr>
+										</thead>
+										<tbody>
+											for _, inst := range data.Detail.Kasbon.Installments {
+												<tr class="table-row">
+													<td class="table-td tabular-nums">{ inst.Period }</td>
+													<td class="table-td tabular-nums">{ rupiah(inst.Amount) }</td>
+													<td class="table-td">@StatusBadge(requests.InstallmentStatusLabel(inst.Status), "neutral")</td>
+												</tr>
+											}
+										</tbody>
+									</table>
+								</div>
+							</div>
+						}
+					}
+				</div>
+
+				if data.CanDecide {
+					<div class="card p-5 sm:p-6">
+						<h2 class="t-h2 text-ink">Keputusan Anda</h2>
+						<p class="t-caption mt-1 text-ink-2">
+							Tahap { itoa(data.Detail.Request.CurrentLevel) } dari { itoa(len(data.Detail.Request.Flow)) } ·
+							penyetuju: { requests.RoleLabel(data.Detail.Request.CurrentApprovers[0]) }
+						</p>
+						<form method="post" action={ templ.SafeURL("/requests/" + itoa64(data.Detail.Request.ID) + "/decide") } class="mt-4 space-y-3">
+							@CsrfField(p)
+							<div>
+								<label for="note" class="t-caption mb-1.5 block text-ink-2">Catatan (wajib bila menolak)</label>
+								<input id="note" name="note" class="input" placeholder="Catatan untuk pemohon"></input>
+							</div>
+							<div class="flex flex-wrap items-center gap-2">
+								<button type="submit" name="decision" value="approve" class="btn btn-primary">Setujui</button>
+								<button type="submit" name="decision" value="reject" class="btn btn-ghost text-danger">Tolak</button>
+							</div>
+						</form>
+					</div>
+				}
+			</div>
+
+			<div class="space-y-5">
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Riwayat Persetujuan</h2>
+					<div class="mt-4 space-y-3">
+						for _, action := range data.Detail.Actions {
+							<div class="flex items-start gap-3">
+								<span class={ chipClass(actionTone(action.Action)) }>
+									@Icon(actionIcon(action.Action), "size-4")
+								</span>
+								<div class="min-w-0">
+									<div class="t-body text-ink">
+										{ actionLabelID(action.Action) }
+										if action.Level > 0 {
+											<span class="text-ink-3"> · tahap { itoa(action.Level) }</span>
+										}
+									</div>
+									<div class="t-caption text-ink-3">
+										{ action.ActorName }
+										if action.ActorRole != "" {
+											<span> · { action.ActorRole }</span>
+										}
+										<span> · { action.CreatedAt.In(jakarta()).Format("02 Jan 2006 15:04") }</span>
+									</div>
+									if action.Note != "" {
+										<p class="t-caption mt-1 rounded-lg bg-surface-2 p-2 text-ink-2">{ action.Note }</p>
+									}
+								</div>
+							</div>
+						}
+					</div>
+				</div>
+
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Alur Persetujuan</h2>
+					<p class="t-body mt-2 text-ink-2">{ flowLabel(data.Detail.Request.Flow) }</p>
+					<p class="t-caption mt-1 text-ink-3">
+						Alur dipotret saat pengajuan dikirim, sehingga perubahan konfigurasi tidak mengubah riwayat ini.
+					</p>
+				</div>
+
+				if data.CanCancel {
+					<form method="post" action={ templ.SafeURL("/requests/" + itoa64(data.Detail.Request.ID) + "/cancel") } class="card p-5" onsubmit="return confirm('Batalkan pengajuan ini?')">
+						@CsrfField(p)
+						<h2 class="t-h2 text-ink">Batalkan Pengajuan</h2>
+						<p class="t-caption mt-1 text-ink-2">Pengajuan yang dibatalkan tidak dapat diajukan ulang; buat pengajuan baru bila perlu.</p>
+						<button type="submit" class="btn btn-ghost mt-3 text-danger">Batalkan</button>
+					</form>
+				}
+			</div>
+		</div>
+	</div>
+}

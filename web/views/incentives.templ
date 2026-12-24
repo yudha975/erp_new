@@ -1,0 +1,577 @@
+package views
+
+import "axerp/internal/modules/fees"
+
+// BonusesPage grants THR / annual bonuses for one payroll period and lists what has
+// been granted. The amount is typed by the owner: nothing is calculated.
+templ BonusesPage(p Page, data BonusesData) {
+	@Layout(p, bonusesBody(p, data))
+}
+
+templ bonusesBody(p Page, data BonusesData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Bonus &amp; THR</h1>
+				<p class="t-body mt-1 text-ink-2">
+					Bonus yang diberikan di sini muncul sebagai satu baris penerimaan pada slip gaji periode tersebut.
+				</p>
+			</div>
+			<form method="get" action="/bonuses" class="flex flex-wrap items-end gap-2 no-print">
+				<label class="block">
+					<span class="t-caption mb-1.5 block text-ink-2">Periode payroll</span>
+					<input name="period" value={ data.Period } placeholder="2026-10" class="input tabular-nums"></input>
+				</label>
+				<button type="submit" class="btn btn-ghost">@Icon("filter", "size-4") Tampilkan</button>
+			</form>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 lg:grid-cols-3">
+			@recapStat("Periode", FeePeriodLabel(data.Period), "primary")
+			@recapStat("Total Bonus", rupiah(data.Total), "success")
+			@recapStat("Jumlah Penerima", itoa(data.Recipients), "neutral")
+		</div>
+
+		if data.CanManage {
+			<div class="card mt-5 overflow-hidden">
+				<div class="border-b border-line p-5">
+					<h2 class="t-h2 text-ink">Beri Bonus</h2>
+					<p class="t-caption mt-1 text-ink-2">
+						Pilih satu atau beberapa karyawan. Nominal diisi manual — THR tidak dihitung otomatis.
+					</p>
+				</div>
+				<form method="post" action="/bonuses" class="grid grid-cols-1 gap-4 p-5 lg:grid-cols-3">
+					@CsrfField(p)
+					<input type="hidden" name="period" value={ data.Period }></input>
+					<div class="lg:col-span-3" data-employee-picker>
+						<div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+							<span class="t-caption text-ink-2">Karyawan</span>
+							<div class="flex items-center gap-2">
+								<span class="t-caption text-ink-3"><span class="font-semibold tabular-nums text-ink" data-picker-count>0</span> dipilih</span>
+								<button type="button" class="btn btn-ghost btn-sm px-2! text-xs!" data-picker-all="true">Pilih semua</button>
+								<button type="button" class="btn btn-ghost btn-sm px-2! text-xs!" data-picker-all="false">Kosongkan</button>
+							</div>
+						</div>
+						<div class="relative mb-2">
+							<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3">@Icon("search", "size-4")</span>
+							<input type="search" data-picker-search class="input pl-9"
+								placeholder="Cari nama, nomor karyawan, atau departemen…" aria-label="Cari karyawan"></input>
+						</div>
+						<div class="max-h-72 overflow-y-auto rounded-xl border border-line bg-surface-2 p-1">
+							for _, employee := range data.Employees {
+								<label data-employee={ employeeSearch(employee) } class="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 hover:bg-surface">
+									<input type="checkbox" name="employee_ids" value={ itoa64(employee.ID) } class="size-4 shrink-0 rounded border-line accent-primary"></input>
+									<span class="min-w-0">
+										<span class="t-body block truncate text-ink">{ employee.Name }</span>
+										<span class="t-caption block truncate text-ink-3">{ employeePickerMeta(employee) }</span>
+									</span>
+								</label>
+							}
+							<p class="t-caption p-3 text-ink-3" data-picker-empty hidden>Tidak ada karyawan yang cocok.</p>
+						</div>
+					</div>
+					<div>
+						<label for="kind" class="t-caption mb-1.5 block text-ink-2">Jenis</label>
+						<select id="kind" name="kind" class="input">
+							for _, kind := range bonusKindOrder {
+								if label, ok := data.Kinds[kind]; ok {
+									<option value={ kind }>{ label }</option>
+								}
+							}
+						</select>
+					</div>
+					<div>
+						<label for="label" class="t-caption mb-1.5 block text-ink-2">Keterangan di slip</label>
+						<input id="label" name="label" class="input" placeholder="mis. THR 2026"></input>
+					</div>
+					<div>
+						<label for="amount" class="t-caption mb-1.5 block text-ink-2">Nominal (Rp)</label>
+						<input id="amount" name="amount" class="input tabular-nums" placeholder="0" required></input>
+					</div>
+					<div class="lg:col-span-2">
+						<label for="note" class="t-caption mb-1.5 block text-ink-2">Catatan (opsional)</label>
+						<input id="note" name="note" class="input" placeholder="mis. THR Keagamaan 2026"></input>
+					</div>
+					<div class="flex items-end">
+						<button type="submit" class="btn btn-primary w-full">@Icon("plus", "size-4") Simpan Bonus</button>
+					</div>
+				</form>
+			</div>
+		}
+
+		<div class="card mt-5 overflow-hidden">
+			<div class="border-b border-line p-5">
+				<h2 class="t-h2 text-ink">Bonus Periode { FeePeriodLabel(data.Period) }</h2>
+			</div>
+			if len(data.Bonuses) == 0 {
+				@EmptyState("receipt", "Belum ada bonus", "Bonus yang diberikan akan muncul di sini dan pada slip gaji periode ini.")
+			} else {
+				<table class="w-full min-w-[760px] border-collapse">
+					<thead>
+						<tr>
+							<th class="table-th">Karyawan</th>
+							<th class="table-th">Jenis</th>
+							<th class="table-th">Keterangan</th>
+							<th class="table-th text-right">Nominal</th>
+							<th class="table-th">Status</th>
+							<th class="table-th">Dibuat oleh</th>
+							<th class="table-th aksi-col text-right">Aksi</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, bonus := range data.Bonuses {
+							<tr class="table-row">
+								<td class="table-td text-ink">{ bonus.Employee }{ employeeGroupSuffixByText(bonus.EmployeeNo, bonus.Department) }</td>
+								<td class="table-td text-ink-2">{ bonusKindLabel(bonus.Kind, data.Kinds) }</td>
+								<td class="table-td text-ink-2">{ bonus.Label }</td>
+								<td class="table-td text-right tabular-nums text-ink">{ rupiah(bonus.Amount) }</td>
+								<td class="table-td">@StatusBadge(BonusStatusLabel(bonus.Status), BonusStatusTone(bonus.Status))</td>
+								<td class="table-td text-ink-3">{ bonus.CreatedBy }</td>
+								<td class="table-td text-right">
+									if data.CanManage && bonus.Status == "scheduled" {
+										<form method="post" action={ templ.SafeURL("/bonuses/" + itoa64(bonus.ID) + "/cancel") } onsubmit="return confirm('Batalkan bonus ini?')">
+											@CsrfField(p)
+											<input type="hidden" name="period" value={ data.Period }></input>
+											<button type="submit" class="btn btn-ghost py-1! text-danger">Batalkan</button>
+										</form>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+		</div>
+	</div>
+}
+
+// FeesPage is the HR/Owner commission page: balances, the payout queue and the forms.
+templ FeesPage(p Page, data FeesData) {
+	@Layout(p, feesBody(p, data))
+}
+
+templ feesBody(p Page, data FeesData) {
+	<div>
+		<div class="mb-6">
+			<h1 class="t-h1 text-ink">Fee &amp; Komisi</h1>
+			<p class="t-body mt-1 text-ink-2">
+				Komisi disimpan di sini dan dibayarkan terpisah dari gaji — tidak pernah muncul di slip gaji.
+				Pengajuan pencairan disetujui Admin/CS lalu dicairkan Owner dari kas operasional.
+			</p>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 lg:grid-cols-3">
+			@recapStat("Saldo Belum Dibayar", rupiah(data.Outstanding), "warning")
+			@recapStat("Menunggu Persetujuan", itoa(countPayouts(data.Payouts, "pending")), toneIf(countPayouts(data.Payouts, "pending") > 0, "primary", "neutral"))
+			@recapStat("Siap Dicairkan Owner", itoa(countPayouts(data.Payouts, "approved")), "primary")
+		</div>
+
+		<div class="card mt-5 overflow-hidden">
+			<div class="border-b border-line p-5">
+				<h2 class="t-h2 text-ink">Saldo Fee per Karyawan</h2>
+				<p class="t-caption mt-1 text-ink-2">Sisa = fee terbuka dikurangi yang sudah diminta atau dibayarkan.</p>
+			</div>
+			if len(data.Balances) == 0 {
+				@EmptyState("receipt", "Belum ada fee", "Catat komisi di bawah untuk mulai mengumpulkan saldo.")
+			} else {
+				<table class="w-full min-w-[720px] border-collapse">
+					<thead>
+						<tr>
+							<th class="table-th">Karyawan</th>
+							<th class="table-th">Posisi</th>
+							<th class="table-th text-right">Fee Terbuka</th>
+							<th class="table-th text-right">Sudah Dicairkan</th>
+							<th class="table-th text-right">Sisa</th>
+							<th class="table-th text-right">Menunggu</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, b := range data.Balances {
+							<tr class="table-row">
+								<td class="table-td text-ink">{ b.Employee }<span class="t-caption block text-ink-3">{ b.EmployeeNo }</span></td>
+								<td class="table-td text-ink-2">{ emptyDash(b.Position) }</td>
+								<td class="table-td text-right tabular-nums text-ink-2">{ rupiah(b.Entitled) }</td>
+								<td class="table-td text-right tabular-nums text-ink-2">{ rupiah(b.Drawn) }</td>
+								<td class="table-td text-right tabular-nums text-ink">{ rupiah(b.Outstanding) }</td>
+								<td class="table-td text-right tabular-nums text-ink-3">{ rupiah(b.Pending) }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+		</div>
+
+		<div class="card mt-5 overflow-hidden">
+			<div class="border-b border-line p-5">
+				<h2 class="t-h2 text-ink">Antrian Pencairan</h2>
+			</div>
+			if len(data.Payouts) == 0 {
+				<p class="t-body p-5 text-ink-2">Belum ada pengajuan pencairan.</p>
+			} else {
+				<table class="w-full min-w-[900px] border-collapse">
+					<thead>
+						<tr>
+							<th class="table-th">Karyawan</th>
+							<th class="table-th text-right">Nominal</th>
+							<th class="table-th">Status</th>
+							<th class="table-th">Diminta</th>
+							<th class="table-th">Disetujui</th>
+							<th class="table-th">Menutup Fee</th>
+							<th class="table-th aksi-col text-right">Aksi</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, payout := range data.Payouts {
+							<tr class="table-row">
+								<td class="table-td text-ink">{ payout.Employee }</td>
+								<td class="table-td text-right tabular-nums text-ink">{ rupiah(payout.Amount) }</td>
+								<td class="table-td">
+									@StatusBadge(PayoutStatusLabel(payout.Status), PayoutStatusTone(payout.Status))
+								</td>
+								<td class="table-td t-caption text-ink-3">{ emptyDash(payout.RequestedBy) }{ payoutNote(payout.Note) }</td>
+								<td class="table-td t-caption text-ink-3">{ emptyDash(payout.ApprovedBy) }</td>
+								<td class="table-td t-caption text-ink-3">{ payoutFeeSummary(payout.Fees) }</td>
+								<td class="table-td text-right">
+									<div class="flex flex-wrap items-center justify-end gap-1">
+										if payout.Status == "pending" && data.CanApprove {
+											<form method="post" action={ templ.SafeURL("/fees/payouts/" + itoa64(payout.ID) + "/approve") }>
+												@CsrfField(p)
+												<button type="submit" class="btn btn-ghost py-1!">Setujui</button>
+											</form>
+										}
+										if payout.Status == "approved" && data.CanPay {
+											<form method="post" action={ templ.SafeURL("/fees/payouts/" + itoa64(payout.ID) + "/pay") } onsubmit="return confirm('Cairkan fee ini dari kas operasional?')">
+												@CsrfField(p)
+												<select name="method" class="input py-1! text-xs!">
+													<option value="transfer">Transfer</option>
+													<option value="cash">Tunai</option>
+												</select>
+												<button type="submit" class="btn btn-primary py-1!">Cairkan</button>
+											</form>
+										}
+										if (payout.Status == "pending" || payout.Status == "approved") && (data.CanApprove || data.IsOwner) {
+											<form method="post" action={ templ.SafeURL("/fees/payouts/" + itoa64(payout.ID) + "/reject") } onsubmit="return confirm('Tolak pengajuan ini? Saldo fee dikembalikan.')">
+												@CsrfField(p)
+												<input type="hidden" name="reason" value="Ditolak"></input>
+												<button type="submit" class="btn btn-ghost py-1! text-danger">Tolak</button>
+											</form>
+										}
+										if payout.Status == "paid" && data.IsOwner {
+											<form method="post" action={ templ.SafeURL("/fees/payouts/" + itoa64(payout.ID) + "/void") } onsubmit="return confirm('Batalkan pencairan ini? Kas operasional dan saldo fee dikembalikan.')">
+												@CsrfField(p)
+												<input type="hidden" name="reason" value="Dibatalkan Owner"></input>
+												<button type="submit" class="btn btn-ghost py-1! text-danger">Batalkan</button>
+											</form>
+										}
+									</div>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+		</div>
+
+		if data.CanManage {
+			<div class="card mt-5 overflow-hidden">
+				<div class="border-b border-line p-5">
+					<h2 class="t-h2 text-ink">Catat Komisi</h2>
+					<p class="t-caption mt-1 text-ink-2">
+						Untuk sales/karyawan yang mendapatkan pelanggan. Nominal diisi manual oleh Owner.
+					</p>
+				</div>
+				<form method="post" action="/fees/entitlements" class="grid grid-cols-1 gap-4 p-5 lg:grid-cols-4">
+					@CsrfField(p)
+					<div class="lg:col-span-2">
+						<label for="employee_id" class="t-caption mb-1.5 block text-ink-2">Karyawan penerima</label>
+						<select id="employee_id" name="employee_id" class="input">
+							<option value="">— pilih karyawan —</option>
+							for _, employee := range data.Employees {
+								<option value={ itoa64(employee.ID) }>{ employee.Name }{ employeeGroupSuffix(employee) }</option>
+							}
+						</select>
+					</div>
+					<div>
+						<label for="amount" class="t-caption mb-1.5 block text-ink-2">Nominal (Rp)</label>
+						<input id="amount" name="amount" class="input tabular-nums" placeholder="0" required></input>
+					</div>
+					<div>
+						<label for="period" class="t-caption mb-1.5 block text-ink-2">Periode</label>
+						<input id="period" name="period" class="input tabular-nums" placeholder="2026-10"></input>
+					</div>
+					<div class="lg:col-span-3">
+						<label for="description" class="t-caption mb-1.5 block text-ink-2">Keterangan</label>
+						<input id="description" name="description" class="input" placeholder="mis. Komisi pemasangan CUST-000021"></input>
+					</div>
+					<div class="flex items-end">
+						<button type="submit" class="btn btn-primary w-full">@Icon("plus", "size-4") Simpan Komisi</button>
+					</div>
+				</form>
+			</div>
+		}
+
+		<div class="card mt-5 overflow-hidden">
+			<div class="border-b border-line p-5">
+				<h2 class="t-h2 text-ink">Riwayat Fee</h2>
+			</div>
+			if len(data.Fees) == 0 {
+				<p class="t-body p-5 text-ink-2">Belum ada fee tercatat.</p>
+			} else {
+				<table class="w-full min-w-[760px] border-collapse">
+					<thead>
+						<tr>
+							<th class="table-th">Karyawan</th>
+							<th class="table-th">Keterangan</th>
+							<th class="table-th">Sumber</th>
+							<th class="table-th text-right">Nominal</th>
+							<th class="table-th text-right">Dibayar</th>
+							<th class="table-th text-right">Sisa</th>
+							<th class="table-th">Status</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, fee := range data.Fees {
+							<tr class="table-row">
+								<td class="table-td text-ink">{ fee.Employee }</td>
+								<td class="table-td text-ink-2">{ emptyDash(fee.Description) }</td>
+								<td class="table-td t-caption text-ink-3">{ feeSourceLabel(fee.SourceType, fee.Period) }</td>
+								<td class="table-td text-right tabular-nums text-ink-2">{ rupiah(fee.Amount) }</td>
+								<td class="table-td text-right tabular-nums text-ink-2">{ rupiah(fee.Paid) }</td>
+								<td class="table-td text-right tabular-nums text-ink">{ rupiah(fee.Remaining) }</td>
+								<td class="table-td t-caption text-ink-3">{ FeeStatusLabel(fee.Status) }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			}
+		</div>
+	</div>
+}
+
+// MyFeesPage is the self-service view: my own balance, requests and bonuses.
+templ MyFeesPage(p Page, data MyFeesData) {
+	@Layout(p, myFeesBody(p, data))
+}
+
+templ myFeesBody(p Page, data MyFeesData) {
+	<div>
+		<div class="mb-6">
+			<h1 class="t-h1 text-ink">Fee Saya</h1>
+			<p class="t-body mt-1 text-ink-2">
+				Komisi Anda dikumpulkan di sini dan dibayarkan terpisah dari gaji. Anda bisa mengajukan pencairan sebagian.
+			</p>
+		</div>
+
+		if data.NeedsEmployee {
+			@EmptyState("user-check", "Belum tertaut ke data karyawan", "Hubungi HR agar akun ini dihubungkan dengan data karyawan Anda.")
+		} else {
+			<div class="grid grid-cols-2 gap-4 lg:grid-cols-3">
+				@recapStat("Sisa Fee Saya", rupiah(data.Summary.Balance.Outstanding), toneIf(data.Summary.Balance.Outstanding > 0, "success", "neutral"))
+				@recapStat("Sudah Dicairkan", rupiah(data.Summary.Balance.Drawn), "primary")
+				@recapStat("Menunggu Persetujuan", rupiah(data.Summary.Balance.Pending), toneIf(data.Summary.Balance.Pending > 0, "warning", "neutral"))
+			</div>
+
+			<div class="card mt-5 overflow-hidden">
+				<div class="border-b border-line p-5">
+					<h2 class="t-h2 text-ink">Ajukan Pencairan Sebagian</h2>
+					<p class="t-caption mt-1 text-ink-2">
+						Disetujui Admin/CS lalu dicairkan Owner.
+						if data.Summary.Balance.Outstanding > 0 {
+							Maksimal { rupiah(data.Summary.Balance.Outstanding) }.
+						}
+					</p>
+				</div>
+				if data.Summary.Balance.Outstanding <= 0 {
+					<p class="t-body p-5 text-ink-2">Belum ada saldo fee yang bisa dicairkan.</p>
+				} else {
+					<form method="post" action="/my-fees/payouts" class="grid grid-cols-1 gap-4 p-5 lg:grid-cols-4">
+						@CsrfField(p)
+						<div>
+							<label for="amount" class="t-caption mb-1.5 block text-ink-2">Nominal (Rp)</label>
+							<input id="amount" name="amount" class="input tabular-nums" placeholder="0" required></input>
+						</div>
+						<div class="lg:col-span-2">
+							<label for="note" class="t-caption mb-1.5 block text-ink-2">Catatan (opsional)</label>
+							<input id="note" name="note" class="input" placeholder="mis. pencairan sebagian"></input>
+						</div>
+						<div class="flex items-end">
+							<button type="submit" class="btn btn-primary w-full">Ajukan Pencairan</button>
+						</div>
+					</form>
+				}
+			</div>
+
+			<div class="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+				<div class="card overflow-hidden">
+					<div class="border-b border-line p-5">
+						<h2 class="t-h2 text-ink">Rincian Fee</h2>
+					</div>
+					if len(data.Summary.Fees) == 0 {
+						<p class="t-body p-5 text-ink-2">Belum ada fee.</p>
+					} else {
+						<table class="w-full border-collapse">
+							<thead>
+								<tr>
+									<th class="table-th">Keterangan</th>
+									<th class="table-th text-right">Nominal</th>
+									<th class="table-th text-right">Sisa</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, fee := range data.Summary.Fees {
+									<tr class="table-row">
+										<td class="table-td text-ink-2">{ emptyDash(fee.Description) }</td>
+										<td class="table-td text-right tabular-nums text-ink-2">{ rupiah(fee.Amount) }</td>
+										<td class="table-td text-right tabular-nums text-ink">{ rupiah(fee.Remaining) }</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					}
+				</div>
+
+				<div class="card overflow-hidden">
+					<div class="border-b border-line p-5">
+						<h2 class="t-h2 text-ink">Riwayat Pencairan</h2>
+					</div>
+					if len(data.Summary.Payouts) == 0 {
+						<p class="t-body p-5 text-ink-2">Belum ada pencairan.</p>
+					} else {
+						<table class="w-full border-collapse">
+							<thead>
+								<tr>
+									<th class="table-th">Tanggal</th>
+									<th class="table-th text-right">Nominal</th>
+									<th class="table-th">Status</th>
+									<th class="table-th aksi-col"></th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, payout := range data.Summary.Payouts {
+									<tr class="table-row">
+										<td class="table-td t-caption text-ink-3">{ payoutWhen(payout) }</td>
+										<td class="table-td text-right tabular-nums text-ink">{ rupiah(payout.Amount) }</td>
+										<td class="table-td">@StatusBadge(PayoutStatusLabel(payout.Status), PayoutStatusTone(payout.Status))</td>
+										<td class="table-td text-right">
+											if payout.Status == "pending" {
+												<form method="post" action={ templ.SafeURL("/my-fees/payouts/" + itoa64(payout.ID) + "/cancel") } onsubmit="return confirm('Batalkan pengajuan ini?')">
+													@CsrfField(p)
+													<button type="submit" class="btn btn-ghost py-1!">Batalkan</button>
+												</form>
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					}
+				</div>
+			</div>
+
+			<div class="card mt-5 overflow-hidden">
+				<div class="border-b border-line p-5">
+					<h2 class="t-h2 text-ink">Bonus Saya</h2>
+					<p class="t-caption mt-1 text-ink-2">Bonus muncul pada slip gaji periode yang tertera.</p>
+				</div>
+				if len(data.Bonuses) == 0 {
+					<p class="t-body p-5 text-ink-2">Belum ada bonus.</p>
+				} else {
+					<table class="w-full min-w-[560px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Keterangan</th>
+								<th class="table-th">Periode</th>
+								<th class="table-th text-right">Nominal</th>
+								<th class="table-th">Status</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, bonus := range data.Bonuses {
+								<tr class="table-row">
+									<td class="table-td text-ink">{ bonus.Label }</td>
+									<td class="table-td text-ink-2">{ FeePeriodLabel(bonus.Period) }</td>
+									<td class="table-td text-right tabular-nums text-ink">{ rupiah(bonus.Amount) }</td>
+									<td class="table-td">@StatusBadge(BonusStatusLabel(bonus.Status), BonusStatusTone(bonus.Status))</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				}
+			</div>
+		}
+	</div>
+}
+
+// ---------------------------------------------------------------- helpers
+
+var bonusKindOrder = []string{"thr", "annual", "ad_hoc", "other"}
+
+func bonusKindLabel(kind string, kinds map[string]string) string {
+	if label, ok := kinds[kind]; ok {
+		return label
+	}
+	return kind
+}
+
+func employeeGroupSuffix(employee EmployeeOption) string {
+	if employee.Group == "" {
+		return ""
+	}
+	return " · " + employee.Group
+}
+
+func employeeGroupSuffixByText(employeeNo, department string) string {
+	if department == "" {
+		return ""
+	}
+	return " · " + department
+}
+
+func countPayouts(payouts []fees.Payout, status string) int {
+	count := 0
+	for _, p := range payouts {
+		if p.Status == status {
+			count++
+		}
+	}
+	return count
+}
+
+func payoutNote(note string) string {
+	if note == "" {
+		return ""
+	}
+	return " · " + note
+}
+
+func payoutFeeSummary(lines []fees.PayoutFee) string {
+	if len(lines) == 0 {
+		return "—"
+	}
+	out := ""
+	for i, l := range lines {
+		if i > 0 {
+			out += ", "
+		}
+		out += rupiah(l.Amount)
+	}
+	return out
+}
+
+func feeSourceLabel(sourceType, period string) string {
+	switch sourceType {
+	case "ticket":
+		return "Tiket · " + period
+	case "manual":
+		return "Manual · " + period
+	default:
+		return sourceType + " · " + period
+	}
+}
+
+func payoutWhen(payout fees.Payout) string {
+	if payout.PaidAt != nil {
+		return payout.PaidAt.In(jakarta()).Format("02 Jan 2006")
+	}
+	return payout.CreatedAt.In(jakarta()).Format("02 Jan 2006")
+}

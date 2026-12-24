@@ -1,0 +1,193 @@
+package views
+
+import "axerp/internal/modules/notify"
+
+// WaTabs is the sub-navigation shared by the WhatsApp pages.
+templ WaTabs(active string) {
+	<div class="mb-5 flex flex-wrap gap-1.5 rounded-xl border border-line bg-surface p-1.5">
+		@waTab("/settings/whatsapp", "message-circle", "Gateway", active)
+		@waTab("/settings/whatsapp/templates", "clipboard-list", "Template Pesan", active)
+		@waTab("/settings/whatsapp/log", "receipt", "Log Pengiriman", active)
+	</div>
+}
+
+templ waTab(href string, icon string, label string, active string) {
+	if href == active {
+		<a href={ templ.SafeURL(href) } class="btn btn-primary py-2!">
+			@Icon(icon, "size-4")
+			{ label }
+		</a>
+	} else {
+		<a href={ templ.SafeURL(href) } class="btn btn-ghost border-transparent! py-2!">
+			@Icon(icon, "size-4")
+			{ label }
+		</a>
+	}
+}
+
+// WhatsAppGatewayPage configures the Evolution API instance and shows its state.
+templ WhatsAppGatewayPage(p Page, data WhatsAppPanelData) {
+	@Layout(p, waGatewayBody(p, data))
+}
+
+templ waGatewayBody(p Page, data WhatsAppPanelData) {
+	<div class="mx-auto max-w-3xl">
+		<div class="mb-6"><h1 class="t-h1 text-ink">WhatsApp</h1><p class="t-body mt-1 text-ink-2">Gateway Evolution API untuk seluruh notifikasi: tiket, pengajuan, dan konfirmasi gaji.</p></div>@WaTabs("/settings/whatsapp")
+		<div class="card p-5 sm:p-6">
+			<div class="flex flex-wrap items-start justify-between gap-3">
+				<div><h2 class="t-h2 text-ink">Konfigurasi Gateway</h2><p class="t-caption mt-1 text-ink-2">Satu instance dipakai untuk semua pesan — pengirimnya nomor Admin/NOC pada instance Evolution.</p></div>
+				<div class="flex flex-wrap items-center gap-2">
+					if data.Config.Enabled {
+						@StatusBadge("Aktif", "success")
+					} else {
+						@StatusBadge("Nonaktif", "neutral")
+					}
+					@StatusBadge(waStateLabel(data.State), waStateTone(data.State))
+				</div>
+			</div>
+			<form method="post" action="/settings/whatsapp/config" class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+				@CsrfField(p)
+				<label class="flex cursor-pointer items-center gap-2.5 t-body text-ink sm:col-span-2"><input type="checkbox" name="enabled" value="1" { checkedAttr(data.Config.Enabled)... } { disabledAttr(!data.CanWrite)... } class="size-4 rounded border-line accent-primary"/> Aktifkan pengiriman notifikasi WhatsApp</label>
+				<div class="sm:col-span-2"><label for="base_url" class="t-caption mb-1.5 block text-ink-2">Base URL Evolution API</label> <input id="base_url" name="base_url" class="input" value={ data.Config.BaseURL } placeholder="http://ip-server:8080" { disabledAttr(!data.CanWrite)... }/></div>
+				<div><label for="instance" class="t-caption mb-1.5 block text-ink-2">Nama instance</label> <input id="instance" name="instance" class="input" value={ data.Config.Instance } placeholder="ax-erp" { disabledAttr(!data.CanWrite)... }/></div>
+				<div><label for="api_key" class="t-caption mb-1.5 block text-ink-2">API Key</label> <input id="api_key" name="api_key" type="password" class="input" value={ data.Config.APIKey } { disabledAttr(!data.CanWrite)... }/></div>
+				<div class="sm:col-span-2"><label for="group_ids" class="t-caption mb-1.5 block text-ink-2">ID Grup teknisi <span class="text-ink-3">(pisahkan dengan koma bila lebih dari satu)</span></label> <input id="group_ids" name="group_ids" class="input font-mono text-[12px]" value={ data.Config.GroupIDs } placeholder="120363xxxxxxx@g.us" { disabledAttr(!data.CanWrite)... }/></div>
+				<div class="sm:col-span-2"><label for="admin_number" class="t-caption mb-1.5 block text-ink-2">Nomor Admin/NOC <span class="text-ink-3">(penerima notifikasi pengajuan; format 08xx atau 62xx)</span></label> <input id="admin_number" name="admin_number" class="input tabular-nums" value={ data.Config.AdminNumber } placeholder="628xxxxxxxxxx" { disabledAttr(!data.CanWrite)... }/></div>
+				if data.CanWrite {
+					<div class="sm:col-span-2"><button type="submit" class="btn btn-primary">Simpan Konfigurasi</button></div>
+				}
+			</form>
+			<div class="mt-5 border-t border-line pt-4">
+				<div class="t-caption mb-2 uppercase tracking-wider text-ink-2">Penerima saat ini</div>
+				<div class="flex flex-wrap gap-1.5">
+					if len(data.Recipients) == 0 {
+						<span class="t-caption text-ink-3">Belum ada grup atau nomor yang diisi.</span>
+					} else {
+						for _, recipient := range data.Recipients {
+							<span class="t-caption rounded-md bg-surface-2 px-2 py-1 font-mono text-[11px] text-ink-2">{ recipient }</span>
+						}
+					}
+				</div>
+				<p class="t-caption mt-2 text-ink-3">Konfirmasi gaji dikirim ke nomor masing-masing karyawan (dari data karyawan), bukan ke grup.</p>
+			</div>
+			if data.CanWrite {
+				<div class="mt-5 grid grid-cols-1 gap-4 border-t border-line pt-4 sm:grid-cols-2">
+					<form method="post" action="/settings/whatsapp/test" class="space-y-2">
+						@CsrfField(p)
+						<label for="message" class="t-caption block text-ink-2">Pesan uji</label> <input id="message" name="message" class="input" placeholder="Tes koneksi AXERP"/> <button type="submit" class="btn btn-primary w-full">Tes Koneksi &amp; Kirim</button>
+					</form>
+					<form method="post" action="/settings/whatsapp/process" class="space-y-2">
+						@CsrfField(p)
+						<div class="t-caption text-ink-2">Antrean: { itoa(data.Queued) } menunggu · { itoa(data.Failed) } gagal</div><button type="submit" class="btn btn-ghost w-full">Proses Antrean Sekarang</button>
+					</form>
+				</div>
+			}
+		</div>
+	</div>
+}
+
+// WhatsAppTemplatesPage is the template editor.
+templ WhatsAppTemplatesPage(p Page, templates []notify.Template, canWrite bool) {
+	@Layout(p, waTemplatesBody(p, templates, canWrite))
+}
+
+templ waTemplatesBody(p Page, templates []notify.Template, canWrite bool) {
+	<div class="mx-auto max-w-4xl">
+		<div class="mb-6"><h1 class="t-h1 text-ink">Template Pesan</h1><p class="t-body mt-1 text-ink-2">Isi pesan untuk tiap kejadian, beserta siapa yang menerimanya.</p></div>@WaTabs("/settings/whatsapp/templates")
+		<div class="card mb-5 p-5"><div class="t-caption mb-2 uppercase tracking-wider text-ink-2">Cara pakai placeholder</div><p class="t-body text-ink-2">Tulis nama placeholder di dalam kurung kurawal ganda, misalnya <span class="font-mono text-[12px]">{ waPlaceholderSample() }</span>, lalu nilainya diisi otomatis saat kejadian terjadi. Placeholder berbeda untuk tiap template dan tertera di bawah masing-masing kotak pesan. Placeholder yang tidak terisi akan dihapus otomatis, jadi pesan tidak pernah memuat sisa teks placeholder.</p></div>
+		<div class="space-y-4">
+			for _, tpl := range templates {
+				<form method="post" action="/settings/whatsapp/templates" class="card p-5">
+					@CsrfField(p)
+					<input type="hidden" name="key" value={ tpl.Key }/> <input type="hidden" name="name" value={ tpl.Name }/>
+					<div class="flex flex-wrap items-start justify-between gap-3">
+						<div><div class="t-body font-medium text-ink">{ tpl.Name }</div><div class="t-caption font-mono text-[11px] text-ink-3">{ tpl.Key }</div></div>
+						<div class="flex flex-wrap items-end gap-3">
+							<label class="block">
+								<span class="t-caption mb-1 block text-ink-2">Penerima</span>
+								<select name="target_mode" class="input w-60! py-1.5!" { disabledAttr(!canWrite)... }>
+									for _, mode := range []string{"group", "personal", "both", "employee"} {
+										<option value={ mode } { selectedAttr(tpl.TargetMode == mode)... }>{ waTargetLabel(mode) }</option>
+									}
+								</select>
+							</label> <label class="flex cursor-pointer items-center gap-2 t-caption text-ink-2"><input type="checkbox" name="active" value="1" { checkedAttr(tpl.Active)... } { disabledAttr(!canWrite)... } class="size-4 rounded border-line accent-primary"/> Aktif</label>
+						</div>
+					</div><textarea name="body" rows="6" class="input mt-3 font-mono text-[12px]" { disabledAttr(!canWrite)... }>{ tpl.Body }</textarea>
+					<div class="mt-3 rounded-xl border border-line bg-surface-2 p-3">
+						<div class="t-caption mb-2 uppercase tracking-wider text-ink-2">Placeholder untuk template ini</div>
+						<div class="flex flex-wrap gap-1.5">
+							for _, ph := range notify.PlaceholdersFor(tpl.Key) {
+								<span class="t-caption rounded-md bg-surface px-2 py-1 font-mono text-[11px] text-ink-2" title={ placeholderTooltip(ph) }>{ "{{" + ph.Key + "}}" }</span>
+							}
+						</div>
+						<p class="t-caption mt-2 text-ink-3">Contoh nilai: { placeholderExamples(tpl.Key) }</p>
+					</div>
+					if canWrite {
+						<div class="mt-3 flex flex-wrap items-center justify-between gap-3"><span class="t-caption text-ink-3">Terakhir diubah { tpl.UpdatedAt.In(jakarta()).Format("02 Jan 2006 15:04") }</span> <button type="submit" class="btn btn-primary">Simpan Template</button></div>
+					}
+				</form>
+			}
+		</div>
+	</div>
+}
+
+// WhatsAppLogPage is the delivery history.
+templ WhatsAppLogPage(p Page, log []notify.DeliveryLog, queued int, failed int, canWrite bool) {
+	@Layout(p, waLogBody(p, log, queued, failed, canWrite))
+}
+
+templ waLogBody(p Page, log []notify.DeliveryLog, queued int, failed int, canWrite bool) {
+	<div class="mx-auto max-w-6xl">
+		<div class="mb-6"><h1 class="t-h1 text-ink">Log Pengiriman</h1><p class="t-body mt-1 text-ink-2">Riwayat notifikasi WhatsApp, termasuk kegagalan dan percobaan ulangnya.</p></div>@WaTabs("/settings/whatsapp/log")
+		<div class="grid grid-cols-2 gap-4 sm:grid-cols-3">
+			@recapStat("Menunggu Kirim", itoa(queued), "warning")
+			@recapStat("Gagal", itoa(failed), "danger")
+			@recapStat("Total Tercatat", itoa(len(log)), "primary")
+		</div>
+		if canWrite && queued > 0 {
+			<form method="post" action="/settings/whatsapp/process" class="mt-4">
+				@CsrfField(p)
+				<button type="submit" class="btn btn-primary">Proses Antrean Sekarang</button>
+			</form>
+		}
+		<div class="card mt-5 overflow-hidden">
+			if len(log) == 0 {
+				@EmptyState("message-circle", "Belum ada notifikasi", "Notifikasi akan tercatat di sini setelah gateway aktif dan ada kejadian yang memicunya.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[1000px] border-collapse">
+						<thead><tr><th class="table-th">Waktu</th><th class="table-th">Template</th><th class="table-th">Penerima</th><th class="table-th">Tujuan</th><th class="table-th">Status</th><th class="table-th">Cobaan</th><th class="table-th">Pesan Gateway</th></tr></thead>
+						<tbody>
+							for _, row := range log {
+								<tr class="table-row">
+									<td class="table-td whitespace-nowrap tabular-nums text-ink-2">
+										{ row.CreatedAt.In(jakarta()).Format("02 Jan 15:04") }
+										if row.SentAt != nil {
+											<div class="t-caption text-ink-3">terkirim { row.SentAt.In(jakarta()).Format("15:04") }</div>
+										}
+									</td>
+									<td class="table-td font-mono text-[11px] text-ink-2">{ row.TemplateKey }</td>
+									<td class="table-td font-mono text-[11px] text-ink-2">{ row.Recipient }</td>
+									<td class="table-td text-ink-2">{ waTargetLabel(row.TargetMode) }</td>
+									<td class="table-td">
+										@StatusBadge(waStatusLabel(row.Status), waStatusTone(row.Status))
+									</td>
+									<td class="table-td tabular-nums text-ink-2">{ itoa(row.Attempts) }</td>
+									<td class="table-td">
+										if row.LastError != "" {
+											<span class="t-caption text-danger">{ row.LastError }</span>
+										} else if row.ProviderMsgID != "" {
+											<span class="t-caption text-ink-3">id { row.ProviderMsgID }</span>
+										} else {
+											<span class="t-caption text-ink-3">—</span>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+	</div>
+}

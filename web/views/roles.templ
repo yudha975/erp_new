@@ -1,0 +1,144 @@
+package views
+
+import "axerp/internal/modules/identity"
+
+// RolesPage is the role/permission matrix.
+templ RolesPage(p Page, roles []identity.Role, canManage bool) {
+	@Layout(p, rolesBody(p, roles, canManage))
+}
+
+templ rolesBody(p Page, roles []identity.Role, canManage bool) {
+	<div x-data="{ showCreate: false }">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Peran &amp; Hak Akses</h1>
+				<p class="t-body mt-1 text-ink-2">Hak akses per halaman. Pengguna dapat menerima lebih dari satu peran.</p>
+			</div>
+			if canManage {
+				<button type="button" class="btn btn-primary" @click="showCreate = !showCreate">
+					@Icon("plus", "size-4")
+					<span x-show="!showCreate">Tambah Peran</span>
+					<span x-show="showCreate" x-cloak>Tutup Formulir</span>
+				</button>
+			}
+		</div>
+
+		if canManage {
+			<div x-show="showCreate" x-cloak class="card mb-5 p-5">
+				<h2 class="t-h2 text-ink">Peran Baru</h2>
+				<form method="post" action="/roles" class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+					@CsrfField(p)
+					<div>
+						<label for="code" class="t-caption mb-1.5 block text-ink-2">Kode <span class="text-ink-3">(huruf kecil)</span></label>
+						<input id="code" name="code" class="input" placeholder="mis. noc_shift" required></input>
+					</div>
+					<div>
+						<label for="name" class="t-caption mb-1.5 block text-ink-2">Nama tampilan</label>
+						<input id="name" name="name" class="input" placeholder="mis. NOC Shift Malam" required></input>
+					</div>
+					<div>
+						<label for="description" class="t-caption mb-1.5 block text-ink-2">Deskripsi</label>
+						<input id="description" name="description" class="input" placeholder="Opsional"></input>
+					</div>
+					<div class="lg:col-span-3">
+						<button type="submit" class="btn btn-primary">Simpan Peran</button>
+					</div>
+				</form>
+			</div>
+		}
+
+		<div class="space-y-5">
+			for _, role := range roles {
+				<div class="card overflow-hidden">
+					<div class="flex flex-wrap items-center gap-3 border-b border-line p-5">
+						<div class="min-w-0">
+							<div class="flex flex-wrap items-center gap-2">
+								<h2 class="t-h2 text-ink">{ role.Name }</h2>
+								if role.IsSystem {
+									@StatusBadge("Bawaan sistem", "neutral")
+								}
+								if role.Code == "owner" {
+									@StatusBadge("Akses penuh", "success")
+								}
+							</div>
+							<p class="t-caption mt-1 text-ink-2">
+								{ role.Code } · { itoa(len(role.PermissionKeys)) } izin · { itoa(role.UserCount) } pengguna
+							</p>
+						</div>
+						<div class="ml-auto flex items-center gap-2">
+							if canManage && !role.IsSystem {
+								<form method="post" action={ templ.SafeURL("/roles/" + itoa64(role.ID) + "/delete") } onsubmit="return confirm('Hapus peran ini?')">
+									@CsrfField(p)
+									<button type="submit" class="btn btn-ghost py-1.5! text-danger">Hapus</button>
+								</form>
+							}
+						</div>
+					</div>
+
+					if canManage && !role.IsSystem {
+						<form method="post" action={ templ.SafeURL("/roles/" + itoa64(role.ID)) } class="grid grid-cols-1 gap-3 border-b border-line bg-surface-2 p-5 lg:grid-cols-3">
+							@CsrfField(p)
+							<div>
+								<label for={ "role_name_" + itoa64(role.ID) } class="t-caption mb-1.5 block text-ink-2">Nama</label>
+								<input id={ "role_name_" + itoa64(role.ID) } name="name" class="input" value={ role.Name }></input>
+							</div>
+							<div>
+								<label for={ "role_desc_" + itoa64(role.ID) } class="t-caption mb-1.5 block text-ink-2">Deskripsi</label>
+								<input id={ "role_desc_" + itoa64(role.ID) } name="description" class="input" value={ role.Description }></input>
+							</div>
+							<div class="flex items-end">
+								<button type="submit" class="btn btn-ghost">Perbarui Nama</button>
+							</div>
+						</form>
+					}
+
+					if role.Code == "owner" {
+						<div class="p-5">
+							<p class="t-body text-ink-2">
+								Peran Owner selalu memegang seluruh izin dan tidak dapat diubah, agar tidak ada kondisi
+								yang membuat sistem tanpa administrator.
+							</p>
+						</div>
+					} else if canManage {
+						<form method="post" action={ templ.SafeURL("/roles/" + itoa64(role.ID) + "/permissions") }>
+							@CsrfField(p)
+							<div class="grid grid-cols-1 divide-y divide-line lg:grid-cols-2 lg:divide-y-0">
+								for _, group := range PermissionGroups() {
+									<div class="p-5">
+										<h3 class="t-caption mb-3 uppercase tracking-wider text-ink-2">{ group.Module }</h3>
+										<div class="space-y-2">
+											for _, item := range group.Items {
+												<label class="flex cursor-pointer items-start gap-2.5">
+													if roleHas(role, item.Key) {
+														<input type="checkbox" name="perm" value={ item.Key } class="mt-0.5 size-4 shrink-0 rounded border-line accent-primary" checked></input>
+													} else {
+														<input type="checkbox" name="perm" value={ item.Key } class="mt-0.5 size-4 shrink-0 rounded border-line accent-primary"></input>
+													}
+													<span class="min-w-0">
+														<span class="t-body block text-ink">{ item.Label }</span>
+														<span class="t-caption block text-ink-3">{ item.Key }</span>
+													</span>
+												</label>
+											}
+										</div>
+									</div>
+								}
+							</div>
+							<div class="flex justify-end border-t border-line p-5">
+								<button type="submit" class="btn btn-primary">Simpan Hak Akses</button>
+							</div>
+						</form>
+					} else {
+						<div class="p-5">
+							<div class="flex flex-wrap gap-1.5">
+								for _, key := range role.PermissionKeys {
+									@StatusBadge(key, "neutral")
+								}
+							</div>
+						</div>
+					}
+				</div>
+			}
+		</div>
+	</div>
+}

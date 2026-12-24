@@ -1,0 +1,27 @@
+# systemd unit for a no-Docker install: build once with `make build`, copy the binary and
+# web/dist to /opt/axerp, and run this on the server.
+[Unit]
+Description=AXERP (ISP management)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=axerp
+Group=axerp
+WorkingDirectory=/opt/axerp
+EnvironmentFile=/opt/axerp/.env.production
+ExecStart=/opt/axerp/axerp
+Restart=always
+RestartSec=5
+
+# The payslip PDF renderer needs a browser and a writable temp directory.
+Environment=CHROME_PATH=/usr/bin/chromium
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/axerp/storage /opt/axerp/backups
+
+[Install]
+WantedBy=multi-user.target

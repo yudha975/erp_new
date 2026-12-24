@@ -1,0 +1,430 @@
+@import "tailwindcss";
+
+/* Tailwind v4 scans these explicitly: templ views + frontend sources. */
+@source "../views";
+@source "../static/src";
+
+/* Class-based dark mode (cookie/localStorage persisted, applied pre-paint in layout). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------------------------------------------------------------------------
+   Design tokens — Ax ERP design system (erp_design.md §2–3)
+   Light values come straight from the spec; dark values are the same hues
+   re-tuned for a dark canvas.
+--------------------------------------------------------------------------- */
+:root {
+  --app-bg: #f1f2f4;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --sidebar: #1a222c;
+  --sidebar-ink: #94a3b8;
+  --sidebar-ink-active: #ffffff;
+  --border: #e2e8f0;
+  --text-1: #0f172a;
+  --text-2: #64748b;
+  --text-3: #aba9a8;
+  --primary: #219bf8;
+  --primary-hover: #117ead;
+  --accent-light: #a3e5f0;
+  --accent-mid: #49bbe9;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --chart-grid: #e8edf3;
+  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04);
+}
+
+.dark {
+  --app-bg: #0f141a;
+  --surface: #16202b;
+  --surface-2: #1b2836;
+  --sidebar: #101820;
+  --sidebar-ink: #8b9bb0;
+  --sidebar-ink-active: #ffffff;
+  --border: #26313f;
+  --text-1: #e8eef5;
+  --text-2: #93a3b8;
+  --text-3: #64748b;
+  --primary: #219bf8;
+  --primary-hover: #5cb6fa;
+  --accent-light: #12384a;
+  --accent-mid: #49bbe9;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --chart-grid: #223041;
+  --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.3);
+}
+
+@theme inline {
+  --color-app: var(--app-bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-ink: var(--sidebar-ink);
+  --color-sidebar-ink-active: var(--sidebar-ink-active);
+  --color-line: var(--border);
+  --color-ink: var(--text-1);
+  --color-ink-2: var(--text-2);
+  --color-ink-3: var(--text-3);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-accent-light: var(--accent-light);
+  --color-accent-mid: var(--accent-mid);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* ---------------------------------------------------------------------------
+   Typography roles (erp_design.md §3)
+--------------------------------------------------------------------------- */
+@layer components {
+  .t-display {
+    font-size: 32px;
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .t-h1 {
+    font-size: 24px;
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .t-h2 {
+    font-size: 18px;
+    line-height: 1.4;
+    font-weight: 600;
+  }
+  .t-body-lg {
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 500;
+  }
+  .t-body {
+    font-size: 14px;
+    line-height: 1.5;
+    font-weight: 400;
+  }
+  .t-caption {
+    font-size: 12px;
+    line-height: 1.4;
+    font-weight: 500;
+  }
+
+  /* Surfaces */
+  .card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: var(--shadow-card);
+  }
+
+  /* Form controls */
+  .input {
+    width: 100%;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background-color: var(--surface);
+    color: var(--text-1);
+    padding: 0.625rem 0.875rem;
+    font-size: 14px;
+    transition: border-color 150ms ease-in-out, box-shadow 150ms ease-in-out;
+  }
+  .input::placeholder {
+    color: var(--text-3);
+  }
+  .input:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 500;
+    padding: 0.625rem 1rem;
+    transition: background-color 150ms ease-in-out, color 150ms ease-in-out,
+      border-color 150ms ease-in-out, box-shadow 150ms ease-in-out;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn-primary {
+    background-color: var(--primary);
+    color: #fff;
+  }
+  .btn-primary:hover {
+    background-color: var(--primary-hover);
+  }
+  .btn-ghost {
+    border: 1px solid var(--border);
+    background-color: var(--surface);
+    color: var(--text-2);
+  }
+  .btn-ghost:hover {
+    color: var(--text-1);
+    border-color: color-mix(in srgb, var(--text-2) 40%, var(--border));
+  }
+  /* Chart slots reserve the chart's height and shimmer until ApexCharts paints.
+     Without the reserved height a chart card collapses and then jumps when the
+     library finishes, which is the layout shift the skeleton exists to remove. */
+  .chart-slot {
+    border-radius: 12px;
+    background-image: linear-gradient(
+      100deg,
+      color-mix(in srgb, var(--text-2) 7%, transparent) 30%,
+      color-mix(in srgb, var(--text-2) 15%, transparent) 50%,
+      color-mix(in srgb, var(--text-2) 7%, transparent) 70%
+    );
+    background-size: 220% 100%;
+    animation: chart-shimmer 1.5s ease-in-out infinite;
+  }
+  .chart-slot[data-ready='true'] {
+    background-image: none;
+    animation: none;
+  }
+  @keyframes chart-shimmer {
+    from { background-position: 210% 0; }
+    to   { background-position: -110% 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chart-slot { animation: none; }
+  }
+
+  /* Compact button for card headers, where a full-size button crowds the title. */
+  .btn-sm {
+    padding: 0.375rem 0.5rem;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+
+  /* Sidebar navigation */
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    border-radius: 10px;
+    padding: 0.5625rem 0.75rem;
+    font-size: 14px;
+    font-weight: 450;
+    color: var(--sidebar-ink);
+    transition: background-color 150ms ease-in-out, color 150ms ease-in-out;
+  }
+  .nav-item:hover {
+    color: var(--sidebar-ink-active);
+    background-color: rgb(255 255 255 / 0.06);
+  }
+  .nav-item-active {
+    color: var(--sidebar-ink-active);
+    background-color: color-mix(in srgb, var(--primary) 22%, transparent);
+  }
+  .nav-item-active:hover {
+    background-color: color-mix(in srgb, var(--primary) 28%, transparent);
+  }
+
+  /* Tables */
+  .table-th {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-2);
+    text-align: left;
+    padding: 0.75rem 1rem;
+  }
+  .table-td {
+    font-size: 14px;
+    color: var(--text-1);
+    padding: 0.875rem 1rem;
+    border-top: 1px solid var(--border);
+  }
+  .table-row:hover .table-td {
+    background-color: var(--surface-2);
+  }
+}
+
+/* Subtle scrollbars for panels */
+.scroll-slim::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.scroll-slim::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-3) 45%, transparent);
+  border-radius: 999px;
+}
+
+/* ---------------------------------------------------------------------------
+   App shell — sidebar is a drawer below lg and collapsible above it.
+   State lives on data attributes (bound by Alpine) so there are no
+   conflicting Tailwind classes when JS toggles them.
+--------------------------------------------------------------------------- */
+.shell-sidebar {
+  width: 260px;
+  transform: translateX(-100%);
+  transition: transform 200ms ease-in-out, width 200ms ease-in-out;
+}
+.shell-content {
+  transition: padding-left 200ms ease-in-out;
+}
+.shell-overlay {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease-in-out;
+}
+[data-mobile-nav="open"] .shell-sidebar {
+  transform: translateX(0);
+}
+[data-mobile-nav="open"] .shell-overlay {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (min-width: 1024px) {
+  .shell-sidebar {
+    transform: none;
+  }
+  .shell-content {
+    padding-left: 260px;
+  }
+  [data-nav="collapsed"] .shell-sidebar {
+    width: 80px;
+  }
+  [data-nav="collapsed"] .shell-content {
+    padding-left: 80px;
+  }
+  [data-nav="collapsed"] .nav-label,
+  [data-nav="collapsed"] .nav-section-title,
+  [data-nav="collapsed"] .brand-text,
+  [data-nav="collapsed"] .user-mini-text {
+    display: none;
+  }
+  [data-nav="collapsed"] .nav-item {
+    justify-content: center;
+    padding-inline: 0.5rem;
+  }
+  [data-nav="collapsed"] .brand {
+    justify-content: center;
+    padding-inline: 0.5rem;
+  }
+}
+
+[x-cloak] {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------------ */
+/* Printing: reports, recaps and payslips print without the app chrome  */
+/* ------------------------------------------------------------------ */
+/* The printed sheet is the report, not a picture of the application: the shell is
+   removed and the content is put on white with room to read. */
+.print-only {
+  display: none;
+}
+
+@page {
+  size: A4;
+  margin: 14mm;
+}
+
+@media print {
+  /* Paper is always light. Without this, a dark-theme session would print dark cards
+     with black text on them — unreadable — because the palette is driven by tokens.
+     Charts read these same values when they are (re)built, and app.js rebuilds them
+     on beforeprint so the printed chart matches the sheet. */
+  :root,
+  .dark {
+    --app-bg: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --border: #d8dee6;
+    --text-1: #0f172a;
+    --text-2: #475569;
+    --text-3: #64748b;
+    --accent-light: #a3e5f0;
+    --chart-grid: #e8edf3;
+    --shadow-card: none;
+  }
+
+  /* Both the class and the element selectors are used: the shell keeps its own
+     classes, and hiding `header`/`aside` covers markup that predates them. */
+  .shell-sidebar,
+  .shell-overlay,
+  header,
+  aside,
+  .no-print,
+  .pager,
+  /* A button does nothing on paper, and every list row carries one. Content that is
+     only reachable through a button is printed elsewhere on the sheet. */
+  .btn {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .shell-content {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+  }
+  main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  .card {
+    border: 1px solid #d8dee6 !important;
+    box-shadow: none !important;
+    padding: 0.75rem !important;
+    break-inside: avoid;
+  }
+  .t-h1,
+  .t-h2,
+  .t-body,
+  .t-caption,
+  .table-th,
+  .table-td {
+    color: #000 !important;
+  }
+  .table-th,
+  .table-td {
+    border-color: #d8dee6 !important;
+    font-size: 11px;
+  }
+  /* The action column holds only buttons, which are hidden above; its width would
+     print as an empty column. Guarded by @supports so a browser without :has() keeps
+     the column and stays aligned instead of dropping the header alone. */
+  @supports selector(:has(*)) {
+    th.aksi-col,
+    /* Only the tables that actually marked an action column: keying off "the cell
+       holds nothing but a button" also matched data columns like Lokasi, which left
+       the header a column wider than the rows. */
+    table:has(th.aksi-col) tbody > tr > td:last-child {
+      display: none !important;
+    }
+  }
+  /* A row split across two pages is unreadable, and a repeated header keeps the
+     continuation legible. */
+  tr,
+  .report-panel {
+    break-inside: avoid;
+  }
+  thead {
+    display: table-header-group;
+  }
+  /* Charts and badges are painted; keep their colours instead of letting the
+     printer drop them to white. */
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

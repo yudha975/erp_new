@@ -1,0 +1,74 @@
+package views
+
+import (
+	"net/url"
+
+	"axerp/internal/platform/period"
+)
+
+// PeriodSwitcher is the control that decides which financial period a page shows.
+//
+// The company's own period runs 25 → 24; the calendar month exists because the
+// accountant sometimes needs it. Both are one click apart, and the current period is
+// named in full so a screenshot or a shared link is unambiguous.
+templ PeriodSwitcher(rng period.Range, base string, query url.Values) {
+	<div class="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-2 px-5 py-3">
+		<div class="flex flex-wrap items-center gap-2">
+			for _, mode := range []period.Mode{period.ModeCycle, period.ModeCalendar} {
+				<a href={ templ.SafeURL(periodURL(rng, base, query, mode)) } class={ periodTabClass(rng.Mode == mode) }>{ mode.Label() }</a>
+			}
+		</div>
+
+		<div class="flex flex-wrap items-center gap-2">
+			<a href={ templ.SafeURL(periodShiftURL(rng, base, query, -1)) } class="btn btn-ghost py-1.5! px-2.5!" aria-label="Periode sebelumnya">
+				@Icon("chevron-left", "size-4")
+			</a>
+			<span class="t-body min-w-[190px] text-center font-medium text-ink">{ rng.Label() }</span>
+			<a href={ templ.SafeURL(periodShiftURL(rng, base, query, 1)) } class="btn btn-ghost py-1.5! px-2.5!" aria-label="Periode berikutnya">
+				@Icon("arrow-right", "size-4")
+			</a>
+		</div>
+	</div>
+}
+
+func periodTabClass(active bool) string {
+	if active {
+		return "btn btn-primary py-1.5!"
+	}
+	return "btn btn-ghost py-1.5!"
+}
+
+// periodBase copies the live query so filters and the page size survive a period
+// change; a date-range override and the page number are dropped, since both belong to
+// the period that is being replaced.
+func periodBase(query url.Values) url.Values {
+	out := url.Values{}
+	for key, list := range query {
+		if key == "from" || key == "to" || key == "page" {
+			continue
+		}
+		for _, value := range list {
+			if value != "" {
+				out.Add(key, value)
+			}
+		}
+	}
+	return out
+}
+
+// periodURL switches the mode, keeping the same anchor month.
+func periodURL(rng period.Range, base string, query url.Values, mode period.Mode) string {
+	values := periodBase(query)
+	values.Set("period", string(mode))
+	values.Set("ref", rng.MidDate().Format("2006-01-02"))
+	return base + "?" + values.Encode()
+}
+
+// periodShiftURL steps the anchor month, keeping the mode.
+func periodShiftURL(rng period.Range, base string, query url.Values, months int) string {
+	target := rng.Shift(months)
+	values := periodBase(query)
+	values.Set("period", string(target.Mode))
+	values.Set("ref", target.RefDate().Format("2006-01-02"))
+	return base + "?" + values.Encode()
+}

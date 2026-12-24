@@ -1,0 +1,779 @@
+package views
+
+import (
+	"net/url"
+
+	"axerp/internal/modules/inventory"
+	"axerp/internal/platform/pagination"
+)
+
+// InventoryPage is the item list with stock levels.
+templ InventoryPage(p Page, data InventoryPageData) {
+	@Layout(p, inventoryBody(p, data))
+}
+
+templ inventoryBody(p Page, data InventoryPageData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Inventaris</h1>
+				<p class="t-body mt-1 text-ink-2">Master barang, saldo stok, dan transaksi masuk/keluar.</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				<a href="/inventory/movements" class="btn btn-ghost">
+					@Icon("clipboard-list", "size-4")
+					Mutasi Stok
+				</a>
+				if data.CanOpname {
+					<a href="/inventory/opname" class="btn btn-ghost">
+						@Icon("check-circle", "size-4")
+						Stock Opname
+					</a>
+				}
+				if data.CanWrite {
+					<a href="/inventory/master" class="btn btn-ghost">
+						@Icon("settings", "size-4")
+						Kategori &amp; Satuan
+					</a>
+					<a href="/inventory/new" class="btn btn-primary">
+						@Icon("plus", "size-4")
+						Tambah Barang
+					</a>
+				}
+			</div>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+			@recapStat("Jenis Barang", itoa(data.Stats.Items), "primary")
+			@recapStat("Stok Menipis", itoa(data.Stats.LowStock), "warning")
+			@recapStat("Nilai Persediaan", rupiah(data.Stats.StockValue), "success")
+			@recapStat("Total Mutasi", itoa(data.Stats.Movements), "neutral")
+		</div>
+
+		<div class="card mt-5 overflow-hidden">
+			<form method="get" action="/inventory" class="no-print grid grid-cols-1 items-end gap-3 border-b border-line p-5 sm:grid-cols-2 lg:grid-cols-4">
+				<div class="lg:col-span-2">
+					<label for="q" class="t-caption mb-1.5 block text-ink-2">Cari</label>
+					<div class="relative">
+						<span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3">
+							@Icon("search", "size-4")
+						</span>
+						<input id="q" name="q" value={ data.Filter.Search } class="input pl-9" placeholder="Nama atau kode barang…"></input>
+					</div>
+				</div>
+				<div>
+					<label for="category" class="t-caption mb-1.5 block text-ink-2">Kategori</label>
+					<select id="category" name="category" class="input">
+						<option value="0">Semua</option>
+						for _, c := range data.Categories {
+							<option value={ itoa64(c.ID) } { selectedAttr(data.Filter.Category == c.ID)... }>{ c.Name }</option>
+						}
+					</select>
+				</div>
+				<div class="flex flex-wrap items-center gap-4">
+					<label class="flex cursor-pointer items-center gap-2 t-body text-ink">
+						<input type="checkbox" name="low" value="1" { checkedAttr(data.Filter.LowOnly)... } class="size-4 rounded border-line accent-primary"></input>
+						Hanya menipis
+					</label>
+					<label class="flex cursor-pointer items-center gap-2 t-body text-ink">
+						<input type="checkbox" name="inactive" value="1" { checkedAttr(!data.Filter.ActiveOnly)... } class="size-4 rounded border-line accent-primary"></input>
+						Termasuk nonaktif
+					</label>
+				</div>
+				<div class="flex items-center gap-2 sm:col-span-2 lg:col-span-4">
+					<button type="submit" class="btn btn-primary">
+						@Icon("filter", "size-4")
+						Terapkan
+					</button>
+					<a href="/inventory" class="btn btn-ghost">Reset</a>
+				</div>
+			</form>
+
+			if len(data.Items) == 0 {
+				@EmptyState("box", "Belum ada barang", "Tambahkan barang pertama atau ubah filter pencarian.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[1020px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Barang</th>
+								<th class="table-th">Kategori</th>
+								<th class="table-th">Saldo</th>
+								<th class="table-th">Min.</th>
+								<th class="table-th">Harga Pokok</th>
+								<th class="table-th">Nilai</th>
+								<th class="table-th">Status</th>
+								<th class="table-th aksi-col text-right">Aksi</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, item := range data.Items {
+								<tr class="table-row">
+									<td class="table-td">
+										<div class="font-medium text-ink">{ item.Name }</div>
+										<div class="t-caption text-ink-3">
+											{ item.SKU }
+											if item.Warehouse != "" {
+												<span> · { item.Warehouse }</span>
+											}
+										</div>
+									</td>
+									<td class="table-td text-ink-2">{ emptyDash(item.CategoryName) }</td>
+									<td class="table-td">
+										<div class="t-body tabular-nums text-ink">{ QtyLabel(item.StockQty, item.UnitName) }</div>
+										<div class="mt-1.5 h-1.5 w-24 overflow-hidden rounded-full bg-ink-3/15">
+											<div class={ barClass(stockTone(item)) } style={ stockBarPct(item) }></div>
+										</div>
+									</td>
+									<td class="table-td tabular-nums text-ink-2">{ QtyLabel(item.MinQty, item.UnitName) }</td>
+									<td class="table-td tabular-nums text-ink-2">{ rupiah(item.Cost) }</td>
+									<td class="table-td tabular-nums text-ink">{ rupiah(item.StockValue()) }</td>
+									<td class="table-td">
+										<div class="flex flex-wrap gap-1.5">
+											@StatusBadge(stockLabel(item), stockTone(item))
+											if !item.Active {
+												@StatusBadge("Nonaktif", "neutral")
+											}
+										</div>
+									</td>
+									<td class="table-td text-right">
+										<div class="flex flex-wrap items-center justify-end gap-2">
+											<a href={ templ.SafeURL("/inventory/" + itoa64(item.ID)) } class="btn btn-ghost py-1.5!">Detail</a>
+											<a href={ templ.SafeURL("/inventory/" + itoa64(item.ID) + "/card") } class="btn btn-ghost py-1.5!">Kartu Stok</a>
+										</div>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+					@Pager(data.Pager, "/inventory", data.Query)
+			}
+		</div>
+	</div>
+}
+
+// ItemFormPage creates or edits an item, shows its ledger and takes quick
+// stock in/out when the user may write movements.
+templ ItemFormPage(p Page, item *inventory.Item, categories []inventory.Category, units []inventory.Unit, movements []inventory.Movement, canWrite, canStock bool) {
+	@Layout(p, itemFormBody(p, item, categories, units, movements, canWrite, canStock))
+}
+
+templ itemFormBody(p Page, item *inventory.Item, categories []inventory.Category, units []inventory.Unit, movements []inventory.Movement, canWrite, canStock bool) {
+	<div class="mx-auto max-w-5xl">
+		<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">{ itemName(item) }{ itemFormTitleSuffix(item) }</h1>
+				<p class="t-body mt-1 text-ink-2">
+					if item != nil {
+						{ item.SKU } · saldo saat ini <strong class="text-ink">{ QtyLabel(item.StockQty, item.UnitName) }</strong>
+					} else {
+						Kode barang wajib diisi; saldo awal dicatat sebagai mutasi.
+					}
+				</p>
+			</div>
+			<div class="flex items-center gap-2">
+				if item != nil {
+					<a href={ templ.SafeURL("/inventory/" + itoa64(item.ID) + "/card") } class="btn btn-ghost">Kartu Stok</a>
+				}
+				<a href="/inventory" class="btn btn-ghost">Kembali</a>
+			</div>
+		</div>
+
+		<form method="post" action={ templ.SafeURL(itemFormAction(item)) } class="space-y-5">
+			@CsrfField(p)
+			<fieldset { disabledAttr(!canWrite)... } class="space-y-5">
+			<div class="card p-5 sm:p-6">
+				<h2 class="t-h2 text-ink">Data Barang</h2>
+				<div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+					<div class="lg:col-span-2">
+						<label for="name" class="t-caption mb-1.5 block text-ink-2">Nama barang</label>
+						<input id="name" name="name" class="input" value={ itemName(item) } required></input>
+					</div>
+					<div>
+						<label for="sku" class="t-caption mb-1.5 block text-ink-2">Kode / SKU</label>
+						<input id="sku" name="sku" class="input font-mono" value={ itemSKU(item) } required></input>
+					</div>
+					<div>
+						<label for="category_id" class="t-caption mb-1.5 block text-ink-2">Kategori</label>
+						<select id="category_id" name="category_id" class="input">
+							<option value="0">—</option>
+							for _, c := range categories {
+								<option value={ itoa64(c.ID) } { selectedAttr(itemCategoryID(item) == c.ID)... }>{ c.Name }</option>
+							}
+						</select>
+					</div>
+					<div>
+						<label for="unit_id" class="t-caption mb-1.5 block text-ink-2">Satuan</label>
+						<select id="unit_id" name="unit_id" class="input">
+							<option value="0">—</option>
+							for _, u := range units {
+								<option value={ itoa64(u.ID) } { selectedAttr(itemUnitID(item) == u.ID)... }>{ u.Name }</option>
+							}
+						</select>
+					</div>
+					<div>
+						<label for="warehouse" class="t-caption mb-1.5 block text-ink-2">Lokasi / gudang</label>
+						<input id="warehouse" name="warehouse" class="input" value={ itemWarehouse(item) } placeholder="mis. Gudang Utama"></input>
+					</div>
+					<div>
+						<label for="min_qty" class="t-caption mb-1.5 block text-ink-2">Stok minimum</label>
+						<input id="min_qty" name="min_qty" class="input tabular-nums" value={ itemMinQty(item) } placeholder="0"></input>
+					</div>
+					<div>
+						<label for="cost" class="t-caption mb-1.5 block text-ink-2">Harga pokok (Rp)</label>
+						<input id="cost" name="cost" class="input tabular-nums" value={ itemCost(item) } placeholder="0"></input>
+					</div>
+					if item == nil {
+						<div>
+							<label for="opening_qty" class="t-caption mb-1.5 block text-ink-2">Saldo awal</label>
+							<input id="opening_qty" name="opening_qty" class="input tabular-nums" placeholder="0"></input>
+						</div>
+					}
+					<div class="lg:col-span-3">
+						<label for="notes" class="t-caption mb-1.5 block text-ink-2">Catatan</label>
+						<input id="notes" name="notes" class="input" value={ itemNotes(item) }></input>
+					</div>
+					<label class="flex cursor-pointer items-center gap-2 t-body text-ink lg:col-span-3">
+						<input type="checkbox" name="active" value="1" { checkedAttr(itemActive(item))... } class="size-4 rounded border-line accent-primary"></input>
+						Barang aktif
+					</label>
+				</div>
+			</div>
+			<div class="flex flex-wrap items-center justify-end gap-2">
+				<a href="/inventory" class="btn btn-ghost">Batal</a>
+				if canWrite {
+					<button type="submit" class="btn btn-primary">Simpan Barang</button>
+				}
+			</div>
+			</fieldset>
+		</form>
+
+		if item != nil {
+			if canStock {
+				<div class="card mt-5 p-5 sm:p-6">
+					<h2 class="t-h2 text-ink">Transaksi Stok</h2>
+					<p class="t-caption mt-1 text-ink-2">
+						Saldo tidak pernah diubah langsung — setiap perubahan tercatat sebagai mutasi masuk/keluar.
+					</p>
+					<form method="post" action="/inventory/stock" class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-5">
+						@CsrfField(p)
+						<input type="hidden" name="item_id" value={ itoa64(item.ID) }></input>
+						<label class="block">
+							<span class="t-caption mb-1.5 block text-ink-2">Arah</span>
+							<select name="direction" class="input">
+								<option value="in">Masuk</option>
+								<option value="out">Keluar</option>
+							</select>
+						</label>
+						<label class="block">
+							<span class="t-caption mb-1.5 block text-ink-2">Jumlah ({ item.UnitName })</span>
+							<input name="qty" class="input tabular-nums" placeholder="0" required></input>
+						</label>
+						<label class="block">
+							<span class="t-caption mb-1.5 block text-ink-2">Harga satuan (masuk)</span>
+							<input name="unit_cost" class="input tabular-nums" placeholder="opsional"></input>
+						</label>
+						<label class="block">
+							<span class="t-caption mb-1.5 block text-ink-2">Jenis</span>
+							<select name="ref_type" class="input">
+								for _, ref := range []string{"purchase", "wo", "ticket", "adjustment", "return", "manual"} {
+									<option value={ ref }>{ inventory.RefLabel(ref) }</option>
+								}
+							</select>
+						</label>
+						<label class="block">
+							<span class="t-caption mb-1.5 block text-ink-2">Keterangan</span>
+							<input name="note" class="input"></input>
+						</label>
+						<div class="sm:col-span-5">
+							<button type="submit" class="btn btn-primary">Simpan Transaksi</button>
+						</div>
+					</form>
+				</div>
+			}
+
+			<div class="card mt-5 overflow-hidden">
+				<div class="border-b border-line p-5">
+					<h2 class="t-h2 text-ink">Mutasi Terakhir</h2>
+				</div>
+				if len(movements) == 0 {
+					<p class="t-body p-5 text-ink-2">Belum ada mutasi untuk barang ini.</p>
+				} else {
+					<div class="overflow-x-auto">
+						<table class="w-full min-w-[720px] border-collapse">
+							<thead>
+								<tr>
+									<th class="table-th">Waktu</th>
+									<th class="table-th">Arah</th>
+									<th class="table-th">Jumlah</th>
+									<th class="table-th">Jenis</th>
+									<th class="table-th">Keterangan</th>
+									<th class="table-th">Oleh</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, m := range movements {
+									<tr class="table-row">
+										<td class="table-td whitespace-nowrap tabular-nums text-ink-2">{ m.CreatedAt.In(jakarta()).Format("02 Jan 2006 15:04") }</td>
+										<td class="table-td">
+											if m.Direction == "in" {
+												@StatusBadge("Masuk", "success")
+											} else {
+												@StatusBadge("Keluar", "danger")
+											}
+										</td>
+										<td class="table-td tabular-nums">{ QtyLabel(m.Qty, item.UnitName) }</td>
+										<td class="table-td text-ink-2">{ inventory.RefLabel(m.RefType) }</td>
+										<td class="table-td text-ink-2">{ emptyDash(m.Note) }</td>
+										<td class="table-td text-ink-3">{ m.Actor }</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+			</div>
+
+			if p.Can("inv.item.write") {
+				<div class="card mt-5 p-5 sm:p-6">
+					<div class="flex flex-wrap items-center justify-between gap-3">
+						<div>
+							<h2 class="t-h2 text-ink">Arsipkan Barang</h2>
+							<p class="t-caption mt-1 text-ink-2">Riwayat mutasi tetap tersimpan; barang hilang dari daftar aktif.</p>
+						</div>
+						<form method="post" action={ templ.SafeURL("/inventory/" + itoa64(item.ID) + "/archive") } onsubmit="return confirm('Arsipkan barang ini?')">
+							@CsrfField(p)
+							<button type="submit" class="btn btn-ghost text-danger">Arsipkan</button>
+						</form>
+					</div>
+				</div>
+			}
+		}
+	</div>
+}
+
+// StockCardPage is the kartu stok: every movement with a running balance.
+templ StockCardPage(p Page, item inventory.Item, movements []inventory.Movement) {
+	@Layout(p, stockCardBody(p, item, movements))
+}
+
+templ stockCardBody(p Page, item inventory.Item, movements []inventory.Movement) {
+	<div class="mx-auto max-w-4xl">
+		<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Kartu Stok</h1>
+				<p class="t-body mt-1 text-ink-2">
+					{ item.Name } · { item.SKU } · saldo { QtyLabel(item.StockQty, item.UnitName) }
+				</p>
+			</div>
+			<div class="flex items-center gap-2">
+				<a href={ templ.SafeURL("/inventory/" + itoa64(item.ID)) } class="btn btn-ghost">Detail Barang</a>
+				<a href={ templ.SafeURL("/inventory/" + itoa64(item.ID) + "/card.csv") } class="btn btn-ghost">@Icon("download", "size-4") Kartu stok (CSV)</a>
+				<a href="/inventory" class="btn btn-ghost">Kembali</a>
+			</div>
+		</div>
+
+		<div class="card overflow-hidden">
+			if len(movements) == 0 {
+				@EmptyState("clipboard-list", "Belum ada mutasi", "Transaksi stok masuk/keluar akan tampil di sini beserta saldo berjalan.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[820px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Waktu</th>
+								<th class="table-th">Jenis</th>
+								<th class="table-th">Masuk</th>
+								<th class="table-th">Keluar</th>
+								<th class="table-th">Saldo</th>
+								<th class="table-th">Harga</th>
+								<th class="table-th">Keterangan</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, m := range movements {
+								<tr class="table-row">
+									<td class="table-td whitespace-nowrap tabular-nums text-ink-2">{ m.CreatedAt.In(jakarta()).Format("02 Jan 2006 15:04") }</td>
+									<td class="table-td text-ink-2">{ inventory.RefLabel(m.RefType) }</td>
+									<td class="table-td tabular-nums text-success">
+										if m.Direction == "in" {
+											{ QtyLabel(m.Qty, "") }
+										} else {
+											<span class="text-ink-3">—</span>
+										}
+									</td>
+									<td class="table-td tabular-nums text-danger">
+										if m.Direction == "out" {
+											{ QtyLabel(m.Qty, "") }
+										} else {
+											<span class="text-ink-3">—</span>
+										}
+									</td>
+									<td class="table-td font-medium tabular-nums text-ink">{ QtyLabel(m.Balance, item.UnitName) }</td>
+									<td class="table-td tabular-nums text-ink-2">
+										if m.UnitCost != nil {
+											{ rupiah(*m.UnitCost) }
+										} else {
+											<span class="text-ink-3">—</span>
+										}
+									</td>
+									<td class="table-td text-ink-2">{ emptyDash(m.Note) }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+	</div>
+}
+
+// InventoryMasterPage manages item categories and units.
+templ InventoryMasterPage(p Page, categories []inventory.Category, units []inventory.Unit) {
+	@Layout(p, inventoryMasterBody(p, categories, units))
+}
+
+templ inventoryMasterBody(p Page, categories []inventory.Category, units []inventory.Unit) {
+	<div class="mx-auto max-w-4xl">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Master Inventaris</h1>
+				<p class="t-body mt-1 text-ink-2">Kategori dan satuan yang dipakai pada master barang.</p>
+			</div>
+			<a href="/inventory" class="btn btn-ghost">Ke Inventaris</a>
+				<a href="/inventory" class="btn btn-ghost">Kembali</a>
+		</div>
+
+		<section class="card p-5">
+			<h2 class="t-h2 text-ink">Kategori Barang</h2>
+			<form method="post" action="/inventory/categories" class="mt-4 flex flex-wrap items-end gap-3">
+				@CsrfField(p)
+				<label class="block min-w-[220px] flex-1">
+					<span class="t-caption mb-1.5 block text-ink-2">Nama kategori baru</span>
+					<input name="name" class="input" placeholder="mis. Kabel" required></input>
+				</label>
+				<button type="submit" class="btn btn-primary">Tambah Kategori</button>
+			</form>
+			if len(categories) == 0 {
+				<p class="t-body mt-4 text-ink-2">Belum ada kategori.</p>
+			} else {
+				<div class="mt-4 divide-y divide-line border-t border-line">
+					for _, c := range categories {
+						<form method="post" action="/inventory/categories" class="flex flex-wrap items-end gap-3 py-3">
+							@CsrfField(p)
+							<input type="hidden" name="id" value={ itoa64(c.ID) }></input>
+							<label class="block min-w-[220px] flex-1">
+								<span class="t-caption mb-1.5 block text-ink-2">{ itoa(c.Items) } barang</span>
+								<input name="name" class="input" value={ c.Name }></input>
+							</label>
+							<button type="submit" class="btn btn-ghost py-1.5!">Simpan</button>
+							<button type="submit" formaction={ templ.SafeURL("/inventory/categories/" + itoa64(c.ID) + "/delete") } class="btn btn-ghost py-1.5! text-danger" onclick="return confirm('Hapus kategori ini?')">Hapus</button>
+						</form>
+					}
+				</div>
+			}
+		</section>
+
+		<section class="card mt-5 p-5">
+			<h2 class="t-h2 text-ink">Satuan</h2>
+			<form method="post" action="/inventory/units" class="mt-4 flex flex-wrap items-end gap-3">
+				@CsrfField(p)
+				<label class="block min-w-[220px] flex-1">
+					<span class="t-caption mb-1.5 block text-ink-2">Nama satuan baru</span>
+					<input name="name" class="input" placeholder="mis. meter" required></input>
+				</label>
+				<button type="submit" class="btn btn-primary">Tambah Satuan</button>
+			</form>
+			if len(units) == 0 {
+				<p class="t-body mt-4 text-ink-2">Belum ada satuan.</p>
+			} else {
+				<div class="mt-4 divide-y divide-line border-t border-line">
+					for _, u := range units {
+						<form method="post" action="/inventory/units" class="flex flex-wrap items-end gap-3 py-3">
+							@CsrfField(p)
+							<input type="hidden" name="id" value={ itoa64(u.ID) }></input>
+							<label class="block min-w-[220px] flex-1">
+								<span class="t-caption mb-1.5 block text-ink-2">Satuan</span>
+								<input name="name" class="input" value={ u.Name }></input>
+							</label>
+							<button type="submit" class="btn btn-ghost py-1.5!">Simpan</button>
+							<button type="submit" formaction={ templ.SafeURL("/inventory/units/" + itoa64(u.ID) + "/delete") } class="btn btn-ghost py-1.5! text-danger" onclick="return confirm('Hapus satuan ini?')">Hapus</button>
+						</form>
+					}
+				</div>
+			}
+		</section>
+	</div>
+}
+
+// MovementsPage is the global stock movement log.
+templ MovementsPage(p Page, movements []inventory.Movement, items []inventory.Item, itemID int64, pager pagination.Params, query url.Values) {
+	@Layout(p, movementsBody(p, movements, items, itemID, pager, query))
+}
+
+templ movementsBody(p Page, movements []inventory.Movement, items []inventory.Item, itemID int64, pager pagination.Params, query url.Values) {
+	<div class="mx-auto max-w-5xl">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Mutasi Stok</h1>
+				<p class="t-body mt-1 text-ink-2">Seluruh transaksi stok masuk dan keluar, terbaru di atas.</p>
+			</div>
+			<a href="/inventory" class="btn btn-ghost">Ke Inventaris</a>
+		</div>
+
+		<div class="card overflow-hidden">
+			<form method="get" action="/inventory/movements" class="no-print flex flex-wrap items-end gap-3 border-b border-line p-5">
+				<label class="block min-w-[240px] flex-1">
+					<span class="t-caption mb-1.5 block text-ink-2">Filter barang</span>
+					<select name="item" class="input">
+						<option value="0">Semua barang</option>
+						for _, it := range items {
+							<option value={ itoa64(it.ID) } { selectedAttr(itemID == it.ID)... }>{ it.Name } ({ it.SKU })</option>
+						}
+					</select>
+				</label>
+				<button type="submit" class="btn btn-primary">
+					@Icon("filter", "size-4")
+					Terapkan
+				</button>
+				<a href="/inventory/movements" class="btn btn-ghost">Reset</a>
+			</form>
+
+			if len(movements) == 0 {
+				@EmptyState("clipboard-list", "Belum ada mutasi", "Transaksi stok akan tampil di sini.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[900px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Waktu</th>
+								<th class="table-th">Barang</th>
+								<th class="table-th">Arah</th>
+								<th class="table-th">Jumlah</th>
+								<th class="table-th">Harga Satuan</th>
+								<th class="table-th">Jenis</th>
+								<th class="table-th">Keterangan</th>
+								<th class="table-th">Oleh</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, m := range movements {
+								<tr class="table-row">
+									<td class="table-td whitespace-nowrap tabular-nums text-ink-2">{ m.CreatedAt.In(jakarta()).Format("02 Jan 2006 15:04") }</td>
+									<td class="table-td">
+										<div class="font-medium text-ink">{ m.ItemName }</div>
+										<div class="t-caption text-ink-3">{ m.SKU }</div>
+									</td>
+									<td class="table-td">
+										if m.Direction == "in" {
+											@StatusBadge("Masuk", "success")
+										} else {
+											@StatusBadge("Keluar", "danger")
+										}
+									</td>
+									<td class="table-td tabular-nums">{ QtyLabel(m.Qty, m.UnitName) }</td>
+									<td class="table-td tabular-nums text-ink-2">
+										if m.UnitCost != nil {
+											{ rupiah(*m.UnitCost) }
+										} else {
+											<span class="text-ink-3">—</span>
+										}
+									</td>
+									<td class="table-td text-ink-2">{ inventory.RefLabel(m.RefType) }</td>
+									<td class="table-td text-ink-2">{ emptyDash(m.Note) }</td>
+									<td class="table-td text-ink-3">{ m.Actor }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+					@Pager(pager, "/inventory/movements", query)
+			}
+		</div>
+	</div>
+}
+
+// OpnameListPage lists stock-take sessions.
+templ OpnameListPage(p Page, sessions []inventory.Opname, pager pagination.Params, query url.Values, canManage bool) {
+	@Layout(p, opnameListBody(p, sessions, pager, query, canManage))
+}
+
+templ opnameListBody(p Page, sessions []inventory.Opname, pager pagination.Params, query url.Values, canManage bool) {
+	<div class="mx-auto max-w-4xl">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Stock Opname</h1>
+				<p class="t-body mt-1 text-ink-2">Hitung fisik barang, lalu setujui untuk menyesuaikan saldo sistem.</p>
+			</div>
+			<a href="/inventory" class="btn btn-ghost">Ke Inventaris</a>
+		</div>
+
+		<section class="card p-5">
+			<h2 class="t-h2 text-ink">Buka Sesi Baru</h2>
+			<p class="t-caption mt-1 text-ink-2">Sesi baru menyalin saldo sistem semua barang aktif sebagai pembanding.</p>
+			if canManage {
+				<form method="post" action="/inventory/opname" class="mt-4 flex flex-wrap items-end gap-3">
+					@CsrfField(p)
+					<label class="block min-w-[260px] flex-1">
+						<span class="t-caption mb-1.5 block text-ink-2">Catatan (opsional)</span>
+						<input name="note" class="input" placeholder="mis. opname bulanan gudang utama"></input>
+					</label>
+					<button type="submit" class="btn btn-primary">Buka Stock Opname</button>
+				</form>
+			}
+		</section>
+
+		<section class="card mt-5 overflow-hidden">
+			<div class="border-b border-line p-5">
+				<h2 class="t-h2 text-ink">Riwayat Sesi</h2>
+			</div>
+			if len(sessions) == 0 {
+				<p class="t-body p-5 text-ink-2">Belum ada sesi stock opname.</p>
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[760px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Kode</th>
+								<th class="table-th">Dibuka</th>
+								<th class="table-th">Barang</th>
+								<th class="table-th">Disesuaikan</th>
+								<th class="table-th">Status</th>
+								<th class="table-th aksi-col text-right">Aksi</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, s := range sessions {
+								<tr class="table-row">
+									<td class="table-td font-mono text-[12px] text-ink">{ s.Code }</td>
+									<td class="table-td">
+										<div class="tabular-nums text-ink-2">{ s.CreatedAt.In(jakarta()).Format("02 Jan 2006 15:04") }</div>
+										<div class="t-caption text-ink-3">oleh { s.CreatedBy }</div>
+									</td>
+									<td class="table-td tabular-nums">{ itoa(s.TotalItems) }</td>
+									<td class="table-td tabular-nums">{ itoa(s.DiffItems) }</td>
+									<td class="table-td">@StatusBadge(inventory.OpnameStatusLabel(s.Status), inventory.OpnameStatusTone(s.Status))</td>
+									<td class="table-td text-right">
+										<a href={ templ.SafeURL("/inventory/opname/" + itoa64(s.ID)) } class="btn btn-ghost py-1.5!">Buka</a>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+					@Pager(pager, "/inventory/opname", query)
+			}
+		</section>
+	</div>
+}
+
+// OpnameDetailPage is the counting sheet.
+templ OpnameDetailPage(p Page, opname inventory.Opname) {
+	@Layout(p, opnameDetailBody(p, opname))
+}
+
+templ opnameDetailBody(p Page, opname inventory.Opname) {
+	<div class="mx-auto max-w-5xl">
+		<div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+			<div>
+				<div class="flex flex-wrap items-center gap-2">
+					<h1 class="t-h1 text-ink">{ opname.Code }</h1>
+					@StatusBadge(inventory.OpnameStatusLabel(opname.Status), inventory.OpnameStatusTone(opname.Status))
+				</div>
+				<p class="t-body mt-1 text-ink-2">
+					Dibuka { opname.CreatedAt.In(jakarta()).Format("02 Jan 2006 15:04") } oleh { opname.CreatedBy }
+					if opname.ApprovedAt != nil {
+						<span> · disetujui { opname.ApprovedAt.In(jakarta()).Format("02 Jan 2006 15:04") } oleh { opname.ApprovedBy }</span>
+					}
+				</p>
+				if opname.Note != "" {
+					<p class="t-caption mt-1 text-ink-3">{ opname.Note }</p>
+				}
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				if opname.Status == "draft" {
+					<form method="post" action={ templ.SafeURL("/inventory/opname/" + itoa64(opname.ID) + "/approve") } onsubmit="return confirm('Setujui hasil hitung? Saldo stok akan disesuaikan dan tercatat sebagai mutasi.')">
+						@CsrfField(p)
+						<button type="submit" class="btn btn-primary">Setujui &amp; Sesuaikan Stok</button>
+					</form>
+					<form method="post" action={ templ.SafeURL("/inventory/opname/" + itoa64(opname.ID) + "/cancel") } onsubmit="return confirm('Batalkan sesi ini?')">
+						@CsrfField(p)
+						<button type="submit" class="btn btn-ghost text-danger">Batalkan</button>
+					</form>
+				}
+				<a href={ templ.SafeURL("/inventory/opname/" + itoa64(opname.ID) + "/variance.csv") } class="btn btn-ghost">@Icon("download", "size-4") Rekap selisih (CSV)</a>
+				<a href="/inventory/opname" class="btn btn-ghost">Kembali</a>
+			</div>
+		</div>
+
+		<form method="post" action={ templ.SafeURL("/inventory/opname/" + itoa64(opname.ID) + "/counts") }>
+			@CsrfField(p)
+			<div class="card overflow-hidden">
+				if len(opname.Lines) == 0 {
+					@EmptyState("box", "Tidak ada barang", "Tidak ada barang aktif yang perlu dihitung.")
+				} else {
+					<div class="overflow-x-auto">
+						<table class="w-full min-w-[860px] border-collapse">
+							<thead>
+								<tr>
+									<th class="table-th">Barang</th>
+									<th class="table-th">Satuan</th>
+									<th class="table-th">Saldo Sistem</th>
+									<th class="table-th">Jumlah Fisik</th>
+									<th class="table-th">Selisih</th>
+									<th class="table-th">Catatan</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, line := range opname.Lines {
+									<tr class="table-row">
+										<td class="table-td">
+											<div class="font-medium text-ink">{ line.ItemName }</div>
+											<div class="t-caption text-ink-3">{ line.SKU }</div>
+										</td>
+										<td class="table-td text-ink-2">{ emptyDash(line.UnitName) }</td>
+										<td class="table-td tabular-nums text-ink-2">{ QtyLabel(line.SystemQty, "") }</td>
+										<td class="table-td">
+											if opname.Status == "draft" {
+												<input name={ "count_" + itoa64(line.ItemID) } class="input w-28! py-1.5! tabular-nums" value={ countedValue(line) } placeholder="—"></input>
+											} else {
+												<span class="tabular-nums text-ink">{ countedValue(line) }</span>
+											}
+										</td>
+										<td class="table-td">
+											if line.Difference() != nil {
+												if *line.Difference() == 0 {
+													@StatusBadge("Sesuai", "success")
+												} else if *line.Difference() > 0 {
+													@StatusBadge("+"+QtyLabel(*line.Difference(), ""), "warning")
+												} else {
+													@StatusBadge(QtyLabel(*line.Difference(), ""), "danger")
+												}
+											} else {
+												<span class="t-caption text-ink-3">belum dihitung</span>
+											}
+										</td>
+										<td class="table-td">
+											if opname.Status == "draft" {
+												<input name={ "note_" + itoa64(line.ItemID) } class="input py-1.5!" value={ line.Note } placeholder="opsional"></input>
+											} else {
+												<span class="text-ink-2">{ emptyDash(line.Note) }</span>
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+			</div>
+			if opname.Status == "draft" {
+				<div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+					<p class="t-caption text-ink-3">Kosongkan kolom bila barang belum dihitung. Hanya baris terisi yang disesuaikan.</p>
+					<button type="submit" class="btn btn-primary">Simpan Hasil Hitung</button>
+				</div>
+			}
+		</form>
+	</div>
+}

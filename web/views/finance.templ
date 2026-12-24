@@ -1,0 +1,797 @@
+package views
+
+import (
+	"time"
+
+	"axerp/internal/modules/finance"
+)
+
+// FinanceCashPage is the operational cash book.
+templ FinanceCashPage(p Page, data FinanceCashData) {
+	@Layout(p, financeCashBody(p, data))
+}
+
+templ financeCashBody(p Page, data FinanceCashData) {
+	@chartScript(data.Charts)
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Kas Operasional</h1>
+				<p class="t-body mt-1 text-ink-2">
+					Uang perusahaan: pembayaran pelanggan, tagihan rutin, fee, dan reimbursement. Gaji karyawan dicatat di Keuangan Owner.
+				</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				<a href="/finance/bills" class="btn btn-ghost">@Icon("receipt", "size-4") Tagihan Rutin</a>
+				<a href="/finance/owner" class="btn btn-ghost">@Icon("wallet", "size-4") Keuangan Owner</a>
+				<a href={ templ.SafeURL(cashExportURL(data)) } class="btn btn-ghost">@Icon("download", "size-4") Ekspor CSV</a>
+			</div>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+			@recapStat("Saldo Kas", rupiah(data.Balance.All.Net()), toneIf(data.Balance.All.Net() >= 0, "success", "danger"))
+			@recapStat("Masuk Hari Ini", rupiah(data.Balance.Today.In), "success")
+			@recapStat("Keluar Hari Ini", rupiah(data.Balance.Today.Out), "danger")
+			@recapStat("Selisih Bulan Ini", rupiah(data.Balance.Month.Net()), toneIf(data.Balance.Month.Net() >= 0, "success", "danger"))
+		</div>
+
+		<div class="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
+			<div class="space-y-5 lg:col-span-2">
+				<div class="card overflow-hidden">
+					@PeriodSwitcher(data.Period, "/finance", data.Query)
+					<form method="get" action="/finance" class="no-print grid grid-cols-1 items-end gap-3 border-b border-line p-5 sm:grid-cols-2 lg:grid-cols-4">
+						<div>
+							<label for="from" class="t-caption mb-1.5 block text-ink-2">Dari tanggal</label>
+							<input id="from" name="from" type="date" value={ data.From } class="input tabular-nums"></input>
+						</div>
+						<div>
+							<label for="to" class="t-caption mb-1.5 block text-ink-2">Sampai tanggal</label>
+							<input id="to" name="to" type="date" value={ data.To } class="input tabular-nums"></input>
+						</div>
+						<div>
+							<label for="direction" class="t-caption mb-1.5 block text-ink-2">Arah</label>
+							<select id="direction" name="direction" class="input">
+								<option value="" { selectedAttr(data.Filter.Direction == "")... }>Semua</option>
+								<option value="in" { selectedAttr(data.Filter.Direction == "in")... }>Masuk</option>
+								<option value="out" { selectedAttr(data.Filter.Direction == "out")... }>Keluar</option>
+							</select>
+						</div>
+						<div>
+							<label for="ref_type" class="t-caption mb-1.5 block text-ink-2">Sumber</label>
+							<select id="ref_type" name="ref_type" class="input">
+								<option value="" { selectedAttr(data.Filter.RefType == "")... }>Semua</option>
+								for _, opt := range []string{"manual", "so_payment", "bill", "payroll", "owner_injection", "other"} {
+									<option value={ opt } { selectedAttr(data.Filter.RefType == opt)... }>{ finance.RefLabel(opt) }</option>
+								}
+							</select>
+						</div>
+						<div class="sm:col-span-2">
+							<label for="q" class="t-caption mb-1.5 block text-ink-2">Cari keterangan</label>
+							<input id="q" name="q" value={ data.Filter.Search } class="input" placeholder="mis. DP, listrik, fee"></input>
+						</div>
+						<div>
+							<label for="category_id" class="t-caption mb-1.5 block text-ink-2">Kategori</label>
+							<select id="category_id" name="category_id" class="input">
+								<option value="0">Semua</option>
+								for _, c := range data.Categories {
+									<option value={ itoa64(c.ID) } { selectedAttr(data.Filter.CategoryID == c.ID)... }>{ c.Name }</option>
+								}
+							</select>
+						</div>
+						<div class="flex items-end gap-3">
+							<label class="flex cursor-pointer items-center gap-2 t-body text-ink">
+								<input type="checkbox" name="voided" value="1" { checkedAttr(data.Filter.IncludeVoid)... } class="size-4 rounded border-line accent-primary"></input>
+								Tampilkan yang dibatalkan
+							</label>
+						</div>
+						<div class="flex items-end gap-2 sm:col-span-2 lg:col-span-4">
+							<button type="submit" class="btn btn-primary">@Icon("filter", "size-4") Terapkan</button>
+							<a href="/finance" class="btn btn-ghost">Reset</a>
+							<span class="t-caption ml-auto text-ink-3">
+								Masuk { rupiah(data.Window.In) } · Keluar { rupiah(data.Window.Out) } · Selisih { rupiah(data.Window.Net()) }
+							</span>
+						</div>
+					</form>
+
+					if len(data.Entries) == 0 {
+						@EmptyState("banknote", "Belum ada transaksi", "Catat transaksi pertama lewat formulir di samping, atau ubah rentang tanggalnya.")
+					} else {
+						<div class="overflow-x-auto">
+							<table class="w-full min-w-[720px] border-collapse">
+								<thead>
+									<tr>
+										<th class="table-th">Dicatat</th>
+										<th class="table-th">Keterangan</th>
+										<th class="table-th">Sumber</th>
+										<th class="table-th text-right">Nominal</th>
+										<th class="table-th aksi-col text-right">Aksi</th>
+									</tr>
+								</thead>
+								<tbody>
+									for _, e := range data.Entries {
+										<tr class={ rowIfVoided(e.VoidedAt != nil) }>
+											<td class="table-td whitespace-nowrap tabular-nums text-ink-3">{ shortDateTime(e.CreatedAt) }</td>
+											<td class="table-td">
+												<div class={ textIfVoided(e.VoidedAt != nil) }>{ strOrDash(e.Description) }</div>
+												<div class="t-caption flex flex-wrap items-center gap-2 text-ink-3">
+													<span>{ strOrDash(e.CategoryName) }</span>
+													if dateNote(e.TrxDate, e.CreatedAt) != "" {
+														<span class="text-warning">{ dateNote(e.TrxDate, e.CreatedAt) }</span>
+													}
+													if e.VoidedAt != nil {
+														<span class="text-danger">Dibatalkan · { e.VoidReason }</span>
+													}
+													if e.ProofID != nil {
+														<a href={ templ.SafeURL("/files/" + itoa64(*e.ProofID)) } target="_blank" rel="noopener" class="text-primary">Bukti</a>
+													}
+												</div>
+											</td>
+											<td class="table-td">@StatusBadge(finance.RefBadgeLabel(e.RefType), refTone(e.RefType))</td>
+											<td class={ "table-td whitespace-nowrap text-right tabular-nums " + toneTextIf(e.Direction == "in", "text-success", "text-danger") }>
+												{ signedMoney(e.Direction, e.Amount) }
+											</td>
+											<td class="table-td text-right">
+												if data.CanVoid && e.VoidedAt == nil {
+													<details class="inline-block text-left">
+														<summary class="btn btn-ghost py-1! cursor-pointer">Batalkan</summary>
+														<form method="post" action={ templ.SafeURL("/finance/" + itoa64(e.ID) + "/void") } class="mt-2 w-56 space-y-2 rounded-xl border border-line bg-surface-2 p-3">
+															@CsrfField(p)
+															<input name="reason" class="input py-1.5!" placeholder="Alasan pembatalan" required></input>
+															<button type="submit" class="btn btn-ghost py-1.5! w-full text-danger">Konfirmasi batal</button>
+														</form>
+													</details>
+												} else {
+													<span class="t-caption text-ink-3">{ e.CreatedBy }</span>
+												}
+											</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+							@Pager(data.Pager, "/finance", data.Query)
+					}
+				</div>
+
+				if data.CanWrite {
+					<div class="card p-5 sm:p-6">
+						<h2 class="t-h2 text-ink">Catat Transaksi Kas</h2>
+						<p class="t-caption mt-1 text-ink-2">
+							Untuk pengeluaran/pemasukan manual. Pembayaran pelanggan, tagihan rutin, dan injeksi owner tercatat otomatis dari modulnya masing-masing.
+						</p>
+						<form method="post" action="/finance" enctype="multipart/form-data" class="mt-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
+							@CsrfField(p)
+							<div>
+								<label for="direction_new" class="t-caption mb-1.5 block text-ink-2">Arah</label>
+								<select id="direction_new" name="direction" class="input">
+									<option value="out">Keluar</option>
+									<option value="in">Masuk</option>
+								</select>
+							</div>
+							<div>
+								<label for="trx_date" class="t-caption mb-1.5 block text-ink-2">Tanggal</label>
+								<input id="trx_date" name="trx_date" type="date" value={ data.Today } class="input tabular-nums"></input>
+							</div>
+							<div>
+								<label for="amount" class="t-caption mb-1.5 block text-ink-2">Nominal (Rp)</label>
+								<input id="amount" name="amount" class="input tabular-nums" placeholder="0" required></input>
+							</div>
+							<div>
+								<label for="category_new" class="t-caption mb-1.5 block text-ink-2">Kategori</label>
+								<select id="category_new" name="category_id" class="input">
+									<option value="0">— tanpa kategori —</option>
+									for _, c := range data.Categories {
+										if c.Direction == "out" && c.Active {
+											<option value={ itoa64(c.ID) }>Keluar · { c.Name }</option>
+										}
+									}
+									for _, c := range data.Categories {
+										if c.Direction == "in" && c.Active {
+											<option value={ itoa64(c.ID) }>Masuk · { c.Name }</option>
+										}
+									}
+								</select>
+							</div>
+							<div class="sm:col-span-2">
+								<label for="description" class="t-caption mb-1.5 block text-ink-2">Keterangan</label>
+								<input id="description" name="description" class="input" placeholder="mis. beli konektor 50 pcs di Toko Sinar"></input>
+							</div>
+							<div class="sm:col-span-2">
+								<label for="cash_proof" class="t-caption mb-1.5 block text-ink-2">Bukti (opsional)</label>
+								<input id="cash_proof" name="attachment" type="file" class="input py-2!" accept="image/*,application/pdf"></input>
+							</div>
+							<button type="submit" class="btn btn-primary">Simpan Transaksi</button>
+						</form>
+					</div>
+
+					<div class="card p-5 sm:p-6">
+						<details>
+							<summary class="t-h2 cursor-pointer text-ink">Kelola Kategori</summary>
+							<p class="t-caption mt-2 text-ink-2">Kategori yang masih dipakai transaksi tidak bisa dihapus — nonaktifkan saja.</p>
+							<form method="post" action="/finance/categories" class="mt-4 grid grid-cols-1 items-end gap-3 sm:grid-cols-4">
+								@CsrfField(p)
+								<input type="hidden" name="scope" value="operational"></input>
+								<input type="hidden" name="back" value="/finance"></input>
+								<div>
+									<label for="cat_direction" class="t-caption mb-1.5 block text-ink-2">Arah</label>
+									<select id="cat_direction" name="direction" class="input">
+										<option value="out">Keluar</option>
+										<option value="in">Masuk</option>
+									</select>
+								</div>
+								<div class="sm:col-span-2">
+									<label for="cat_name" class="t-caption mb-1.5 block text-ink-2">Nama kategori</label>
+									<input id="cat_name" name="name" class="input" placeholder="mis. Sewa Gudang"></input>
+								</div>
+								<button type="submit" class="btn btn-primary">Tambah Kategori</button>
+							</form>
+							<div class="mt-4 divide-y divide-line">
+								for _, c := range data.Categories {
+									<div class="flex flex-wrap items-center justify-between gap-2 py-2">
+										<div class="t-body text-ink">
+											@StatusBadge(finance.DirectionLabel(c.Direction), trxTone(c.Direction))
+											<span class="ml-2">{ c.Name }</span>
+											if !c.Active {
+												<span class="t-caption ml-2 text-ink-3">nonaktif</span>
+											}
+										</div>
+										<div class="flex items-center gap-2">
+											<span class="t-caption text-ink-3">{ itoa(c.Entries) } transaksi</span>
+											<form method="post" action={ templ.SafeURL("/finance/categories/" + itoa64(c.ID) + "/delete?back=/finance") } onsubmit="return confirm('Hapus kategori ini?')">
+												@CsrfField(p)
+												<button type="submit" class="btn btn-ghost py-1! text-danger">Hapus</button>
+											</form>
+										</div>
+									</div>
+								}
+							</div>
+						</details>
+					</div>
+				}
+			</div>
+
+			<div class="space-y-5">
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Arus Kas 6 Bulan</h2>
+					<div class="chart-slot mt-4 min-h-[280px]" x-data="apexChart('financeFlow')"></div>
+				</div>
+
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Pengeluaran per Kategori</h2>
+					if len(data.ByCategory) == 0 {
+						<p class="t-body mt-2 text-ink-2">Belum ada pengeluaran pada rentang tanggal ini.</p>
+					} else {
+						<div class="chart-slot mt-4 min-h-[260px]" x-data="apexChart('financeDonut')"></div>
+					}
+				</div>
+
+				<div class="card p-5">
+					<div class="flex items-center justify-between gap-2">
+						<h2 class="t-h2 text-ink">Tagihan Terdekat</h2>
+						<a href="/finance/bills" class="t-caption text-primary">Semua tagihan</a>
+					</div>
+					if len(data.Bills) == 0 {
+						<p class="t-body mt-2 text-ink-2">Belum ada tagihan rutin.</p>
+					} else {
+						<div class="mt-3 space-y-2">
+							for _, b := range data.Bills {
+								if b.Active && !b.Paid {
+									<div class="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 p-3">
+										<div class="min-w-0">
+											<div class="t-body truncate text-ink">{ b.Name }</div>
+											<div class="t-caption text-ink-3">{ dueDateLabel(b) } · { rupiah(b.Amount) }</div>
+										</div>
+										@StatusBadge(billStatusLabel(b), billTone(b))
+									</div>
+								}
+							}
+						</div>
+					}
+				</div>
+			</div>
+		</div>
+	</div>
+}
+
+// FinanceBillsPage is the recurring bill desk.
+templ FinanceBillsPage(p Page, data FinanceBillsData) {
+	@Layout(p, financeBillsBody(p, data))
+}
+
+templ financeBillsBody(p Page, data FinanceBillsData) {
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Tagihan Rutin</h1>
+				<p class="t-body mt-1 text-ink-2">
+					Listrik, internet, sewa, air. Mencatat pembayaran sekaligus mencatat kas keluar dan mengirim pengingat ke WhatsApp.
+				</p>
+			</div>
+			<a href="/finance" class="btn btn-ghost">Kembali ke Kas</a>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+			@recapStat("Siklus Ini", rupiah(data.Stats.ThisCycle), "primary")
+			@recapStat("Sudah Dibayar", rupiah(data.Stats.Paid), "success")
+			@recapStat("Belum Dibayar", rupiah(data.Stats.Unpaid), toneIf(data.Stats.Unpaid > 0, "warning", "success"))
+			@recapStat("Terlambat", itoa(data.Stats.OverdueN)+" tagihan", toneIf(data.Stats.OverdueN > 0, "danger", "success"))
+		</div>
+
+		<div class="card mt-5 overflow-hidden">
+			<div class="border-b border-line p-5">
+				<h2 class="t-h2 text-ink">Daftar Tagihan</h2>
+				<p class="t-caption mt-1 text-ink-2">Status mengikuti siklus berjalan, jadi "Lunas" berarti bulan ini sudah dibayar.</p>
+			</div>
+			if len(data.Bills) == 0 {
+				@EmptyState("receipt", "Belum ada tagihan", "Tambahkan tagihan rutin lewat formulir di bawah.")
+			} else {
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[1000px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">Tagihan</th>
+								<th class="table-th">Jumlah</th>
+								<th class="table-th">Siklus</th>
+								<th class="table-th">Jatuh Tempo</th>
+								<th class="table-th">Status</th>
+								<th class="table-th aksi-col text-right">Aksi</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, b := range data.Bills {
+								<tr class="table-row">
+									<td class="table-td">
+										<div class="font-medium text-ink">{ b.Name }</div>
+										<div class="t-caption text-ink-3">
+											{ strOrDash(b.Vendor) } · { finance.RecurrenceLabel(b.Recurrence) } · tiap tanggal { itoa(b.DueDay) }
+										</div>
+									</td>
+									<td class="table-td tabular-nums text-ink">{ rupiah(b.Amount) }</td>
+									<td class="table-td text-ink-2">{ billCycleLabel(b) }</td>
+									<td class="table-td whitespace-nowrap tabular-nums text-ink-2">{ dueDateLabel(b) }</td>
+									<td class="table-td">
+										@StatusBadge(billStatusLabel(b), billTone(b))
+										if b.Paid && b.PaidAt != nil {
+											<div class="t-caption mt-1 text-ink-3">dibayar { shortDate(*b.PaidAt) }</div>
+										}
+									</td>
+									<td class="table-td">
+										<div class="flex flex-wrap items-center justify-end gap-2">
+											if data.CanManage && b.Active && !b.Paid {
+												<details class="text-left">
+													<summary class="btn btn-primary py-1! cursor-pointer">Bayar</summary>
+													<form method="post" action={ templ.SafeURL("/finance/bills/" + itoa64(b.ID) + "/pay") } enctype="multipart/form-data" class="mt-2 w-72 space-y-3 rounded-xl border border-line bg-surface-2 p-4">
+														@CsrfField(p)
+														<div>
+															<label for={ "bill_period_" + itoa64(b.ID) } class="t-caption mb-1 block text-ink-2">Periode</label>
+															<select id={ "bill_period_" + itoa64(b.ID) } name="period" class="input py-1.5!">
+																for _, m := range monthChoices(time.Now()) {
+																	<option value={ m[0] } { selectedAttr(m[0] == b.PeriodStart.Format("2006-01"))... }>{ m[1] }</option>
+																}
+															</select>
+														</div>
+														<div>
+															<label for={ "bill_amount_" + itoa64(b.ID) } class="t-caption mb-1 block text-ink-2">Jumlah (Rp)</label>
+															<input id={ "bill_amount_" + itoa64(b.ID) } name="amount" class="input py-1.5! tabular-nums" value={ amountValue(b.Amount) }></input>
+														</div>
+														<div>
+															<label for={ "bill_paid_at_" + itoa64(b.ID) } class="t-caption mb-1 block text-ink-2">Tanggal bayar</label>
+															<input id={ "bill_paid_at_" + itoa64(b.ID) } name="paid_at" type="date" value={ data.Today } class="input py-1.5! tabular-nums"></input>
+														</div>
+														<div>
+															<label for={ "bill_method_" + itoa64(b.ID) } class="t-caption mb-1 block text-ink-2">Metode</label>
+															<select id={ "bill_method_" + itoa64(b.ID) } name="method" class="input py-1.5!">
+																<option value="transfer">Transfer</option>
+																<option value="cash">Tunai</option>
+																<option value="other">Lainnya</option>
+															</select>
+														</div>
+														<div>
+															<label for={ "bill_proof_" + itoa64(b.ID) } class="t-caption mb-1 block text-ink-2">Bukti (opsional)</label>
+															<input id={ "bill_proof_" + itoa64(b.ID) } name="attachment" type="file" class="input py-1.5!" accept="image/*,application/pdf"></input>
+														</div>
+														<input name="note" class="input py-1.5!" placeholder="Catatan (opsional)"></input>
+														<button type="submit" class="btn btn-primary w-full py-1.5!">Catat Pembayaran</button>
+													</form>
+												</details>
+
+												<form method="post" action={ templ.SafeURL("/finance/bills/" + itoa64(b.ID) + "/remind") }>
+													@CsrfField(p)
+													<button type="submit" class="btn btn-ghost py-1!">Ingatkan</button>
+												</form>
+											}
+
+											if data.CanManage {
+												<details class="text-left">
+													<summary class="btn btn-ghost py-1! cursor-pointer">Ubah</summary>
+													<div class="mt-2 w-72 space-y-3 rounded-xl border border-line bg-surface-2 p-4">
+														<form method="post" action="/finance/bills" class="space-y-3">
+															@CsrfField(p)
+															<input type="hidden" name="id" value={ itoa64(b.ID) }></input>
+															<input name="name" class="input py-1.5!" value={ b.Name } placeholder="Nama tagihan" required></input>
+															<input name="vendor" class="input py-1.5!" value={ b.Vendor } placeholder="Vendor"></input>
+															<input name="amount" class="input py-1.5! tabular-nums" value={ amountValue(b.Amount) } placeholder="Jumlah (Rp)"></input>
+															<div class="grid grid-cols-2 gap-2">
+																<input name="due_day" class="input py-1.5! tabular-nums" value={ itoa(b.DueDay) } placeholder="Tanggal"></input>
+																<input name="remind_days" class="input py-1.5! tabular-nums" value={ itoa(b.RemindDays) } placeholder="H-"></input>
+															</div>
+															<select name="recurrence" class="input py-1.5!">
+																for _, opt := range []string{"monthly", "quarterly", "yearly"} {
+																	<option value={ opt } { selectedAttr(b.Recurrence == opt)... }>{ finance.RecurrenceLabel(opt) }</option>
+																}
+															</select>
+															<select name="category_id" class="input py-1.5!">
+																<option value="0">— tanpa kategori —</option>
+																for _, c := range data.Categories {
+																	<option value={ itoa64(c.ID) } { selectedAttr(ptrIDValue(b.CategoryID) == c.ID)... }>{ c.Name }</option>
+																}
+															</select>
+															<label class="flex cursor-pointer items-center gap-2 t-body text-ink">
+																<input type="checkbox" name="active" value="1" { checkedAttr(b.Active)... } class="size-4 rounded border-line accent-primary"></input>
+																Aktif
+															</label>
+															<button type="submit" class="btn btn-ghost w-full py-1.5!">Simpan Perubahan</button>
+														</form>
+														<form method="post" action={ templ.SafeURL("/finance/bills/" + itoa64(b.ID) + "/delete") } onsubmit="return confirm('Hapus tagihan ini?')">
+															@CsrfField(p)
+															<button type="submit" class="btn btn-ghost w-full py-1.5! text-danger">Hapus Tagihan</button>
+														</form>
+													</div>
+												</details>
+											}
+										</div>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+
+		<div class="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
+			<div class="card p-5 lg:col-span-2">
+				<h2 class="t-h2 text-ink">Riwayat Pembayaran</h2>
+				if len(data.Payments) == 0 {
+					<p class="t-body mt-2 text-ink-2">Belum ada pembayaran tagihan.</p>
+				} else {
+					<div class="mt-4 overflow-x-auto">
+						<table class="w-full min-w-[720px] border-collapse">
+							<thead>
+								<tr>
+									<th class="table-th">Dicatat</th>
+									<th class="table-th">Tagihan</th>
+									<th class="table-th">Periode</th>
+									<th class="table-th text-right">Jumlah</th>
+									<th class="table-th">Metode</th>
+									<th class="table-th">Kas</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, pay := range data.Payments {
+									<tr class="table-row">
+										<td class="table-td whitespace-nowrap tabular-nums text-ink-3">{ shortDateTime(pay.CreatedAt) }</td>
+										<td class="table-td text-ink">{ pay.BillName }</td>
+										<td class="table-td text-ink-2">{ periodLabel(pay.PeriodFrom) }</td>
+										<td class="table-td text-right tabular-nums text-ink">{ rupiah(pay.Amount) }</td>
+										<td class="table-td text-ink-2">{ finance.MethodLabel(pay.Method) }</td>
+										<td class="table-td">
+											if pay.CashID != nil {
+												<a href="/finance" class="t-caption text-primary">kas #{ itoa64(*pay.CashID) }</a>
+											}
+											if pay.ProofID != nil {
+												<a href={ templ.SafeURL("/files/" + itoa64(*pay.ProofID)) } target="_blank" rel="noopener" class="t-caption ml-2 text-primary">bukti</a>
+											}
+											if dateNote(pay.PaidAt, pay.CreatedAt) != "" {
+												<div class="t-caption text-warning">dibayar { shortDate(pay.PaidAt) }</div>
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+						@Pager(data.Pager, "/finance/bills", data.Query)
+				}
+			</div>
+
+			if data.CanManage {
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Tambah Tagihan</h2>
+					<form method="post" action="/finance/bills" class="mt-4 space-y-3">
+						@CsrfField(p)
+						<div>
+							<label for="new_bill_name" class="t-caption mb-1.5 block text-ink-2">Nama tagihan</label>
+							<input id="new_bill_name" name="name" class="input" placeholder="mis. Listrik Kantor" required></input>
+						</div>
+						<div>
+							<label for="new_bill_vendor" class="t-caption mb-1.5 block text-ink-2">Vendor</label>
+							<input id="new_bill_vendor" name="vendor" class="input" placeholder="mis. PLN"></input>
+						</div>
+						<div class="grid grid-cols-2 gap-3">
+							<div>
+								<label for="new_bill_amount" class="t-caption mb-1.5 block text-ink-2">Jumlah (Rp)</label>
+								<input id="new_bill_amount" name="amount" class="input tabular-nums" placeholder="0"></input>
+							</div>
+							<div>
+								<label for="new_bill_due" class="t-caption mb-1.5 block text-ink-2">Tanggal jatuh tempo</label>
+								<input id="new_bill_due" name="due_day" class="input tabular-nums" placeholder="20"></input>
+							</div>
+						</div>
+						<div class="grid grid-cols-2 gap-3">
+							<div>
+								<label for="new_bill_recurrence" class="t-caption mb-1.5 block text-ink-2">Pengulangan</label>
+								<select id="new_bill_recurrence" name="recurrence" class="input">
+									<option value="monthly">Bulanan</option>
+									<option value="quarterly">Per 3 bulan</option>
+									<option value="yearly">Tahunan</option>
+								</select>
+							</div>
+							<div>
+								<label for="new_bill_remind" class="t-caption mb-1.5 block text-ink-2">Ingatkan H-</label>
+								<input id="new_bill_remind" name="remind_days" class="input tabular-nums" value="3"></input>
+							</div>
+						</div>
+						<div>
+							<label for="new_bill_category" class="t-caption mb-1.5 block text-ink-2">Kategori kas</label>
+							<select id="new_bill_category" name="category_id" class="input">
+								<option value="0">— tanpa kategori —</option>
+								for _, c := range data.Categories {
+									<option value={ itoa64(c.ID) }>{ c.Name }</option>
+								}
+							</select>
+						</div>
+						<button type="submit" class="btn btn-primary w-full">Simpan Tagihan</button>
+					</form>
+				</div>
+			}
+		</div>
+	</div>
+}
+
+// FinanceOwnerPage is the owner's private book.
+templ FinanceOwnerPage(p Page, data FinanceOwnerData) {
+	@Layout(p, financeOwnerBody(p, data))
+}
+
+templ financeOwnerBody(p Page, data FinanceOwnerData) {
+	@chartScript(data.Charts)
+	<div>
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<h1 class="t-h1 text-ink">Keuangan Owner</h1>
+				<p class="t-body mt-1 text-ink-2">
+					Buku pribadi owner — terpisah dari kas operasional. Injeksi modal adalah satu-satunya jembatan ke kas perusahaan.
+				</p>
+			</div>
+			<a href="/finance" class="btn btn-ghost">Kembali ke Kas</a>
+		</div>
+
+		<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+			@recapStat("Saldo Owner", rupiah(data.Totals.Balance()), toneIf(data.Totals.Balance() >= 0, "success", "danger"))
+			@recapStat("Pendapatan", rupiah(data.Totals.Income), "success")
+			@recapStat("Pengeluaran", rupiah(data.Totals.Expense), "warning")
+			@recapStat("Injeksi ke Perusahaan", rupiah(data.Totals.Injected), "primary")
+		</div>
+
+		<div class="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
+			<div class="space-y-5 lg:col-span-2">
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Arus Keuangan Owner 6 Bulan</h2>
+					<p class="t-caption mt-1 text-ink-2">Batang = pemasukan/pengeluaran bulanan, garis = saldo berjalan.</p>
+					<div class="chart-slot mt-4 min-h-[300px]" x-data="apexChart('ownerFlow')"></div>
+				</div>
+
+				<div class="card overflow-hidden">
+					@PeriodSwitcher(data.Period, "/finance/owner", data.Query)
+					<form method="get" action="/finance/owner" class="no-print grid grid-cols-1 items-end gap-3 border-b border-line p-5 sm:grid-cols-4">
+						<div>
+							<label for="o_from" class="t-caption mb-1.5 block text-ink-2">Dari tanggal</label>
+							<input id="o_from" name="from" type="date" value={ data.From } class="input tabular-nums"></input>
+						</div>
+						<div>
+							<label for="o_to" class="t-caption mb-1.5 block text-ink-2">Sampai tanggal</label>
+							<input id="o_to" name="to" type="date" value={ data.To } class="input tabular-nums"></input>
+						</div>
+						<div>
+							<label for="o_type" class="t-caption mb-1.5 block text-ink-2">Jenis</label>
+							<select id="o_type" name="type" class="input">
+								<option value="" { selectedAttr(data.Filter.Type == "")... }>Semua</option>
+								for _, opt := range []string{"personal_income", "personal_expense", "injection"} {
+									<option value={ opt } { selectedAttr(data.Filter.Type == opt)... }>{ finance.OwnerTypeLabel(opt) }</option>
+								}
+							</select>
+						</div>
+						<div class="flex items-end gap-2">
+							<button type="submit" class="btn btn-primary">@Icon("filter", "size-4") Terapkan</button>
+							<a href="/finance/owner" class="btn btn-ghost">Reset</a>
+						</div>
+					</form>
+
+					if len(data.Entries) == 0 {
+						@EmptyState("wallet", "Belum ada transaksi owner", "Catat pemasukan, pengeluaran pribadi, atau injeksi modal lewat formulir di samping.")
+					} else {
+						<div class="overflow-x-auto">
+							<table class="w-full min-w-[820px] border-collapse">
+								<thead>
+									<tr>
+										<th class="table-th">Dicatat</th>
+										<th class="table-th">Jenis</th>
+										<th class="table-th">Keterangan</th>
+										<th class="table-th text-right">Nominal</th>
+										<th class="table-th aksi-col text-right">Aksi</th>
+									</tr>
+								</thead>
+								<tbody>
+									for _, e := range data.Entries {
+										<tr class={ rowIfVoided(e.VoidedAt != nil) }>
+											<td class="table-td whitespace-nowrap tabular-nums text-ink-3">{ shortDateTime(e.CreatedAt) }</td>
+											<td class="table-td">
+												@StatusBadge(finance.OwnerTypeLabel(e.Type), ownerTypeTone(e.Type))
+											</td>
+											<td class="table-td">
+												<div class={ textIfVoided(e.VoidedAt != nil) }>{ strOrDash(e.Description) }</div>
+												<div class="t-caption flex flex-wrap items-center gap-2 text-ink-3">
+													<span>{ strOrDash(e.CategoryName) }</span>
+													if dateNote(e.TrxDate, e.CreatedAt) != "" {
+														<span class="text-warning">{ dateNote(e.TrxDate, e.CreatedAt) }</span>
+													}
+													if e.CashID != nil {
+														<span class="text-primary">→ kas operasional #{ itoa64(*e.CashID) }</span>
+													}
+													if e.VoidedAt != nil {
+														<span class="text-danger">Dibatalkan · { e.VoidReason }</span>
+													}
+												</div>
+											</td>
+											<td class="table-td text-right tabular-nums">
+												<span class={ toneTextIf(e.Type == "personal_income", "text-success", "text-danger") }>{ rupiah(e.Amount) }</span>
+											</td>
+											<td class="table-td text-right">
+												if data.CanWrite && e.VoidedAt == nil {
+													<details class="inline-block text-left">
+														<summary class="btn btn-ghost py-1! cursor-pointer">Batalkan</summary>
+														<form method="post" action={ templ.SafeURL("/finance/owner/" + itoa64(e.ID) + "/void") } class="mt-2 w-56 space-y-2 rounded-xl border border-line bg-surface-2 p-3">
+															@CsrfField(p)
+															<input name="reason" class="input py-1.5!" placeholder="Alasan pembatalan" required></input>
+															<button type="submit" class="btn btn-ghost py-1.5! w-full text-danger">Konfirmasi batal</button>
+														</form>
+													</details>
+												}
+											</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+							@Pager(data.Pager, "/finance/owner", data.Query)
+					}
+				</div>
+			</div>
+
+			<div class="space-y-5">
+				<div class="card p-5">
+					<h2 class="t-h2 text-ink">Pengeluaran per Kategori</h2>
+					if len(data.ByCategory) == 0 {
+						<p class="t-body mt-2 text-ink-2">Belum ada pengeluaran pada rentang tanggal ini.</p>
+					} else {
+						<div class="chart-slot mt-4 min-h-[260px]" x-data="apexChart('ownerDonut')"></div>
+					}
+				</div>
+
+				if data.CanWrite {
+					<div class="card p-5">
+						<h2 class="t-h2 text-ink">Injeksi Modal</h2>
+						<p class="t-caption mt-1 text-ink-2">
+							Mencatat uang owner yang masuk ke perusahaan. Saldo owner berkurang dan kas operasional bertambah dalam satu transaksi — kalau salah satu dibatalkan, keduanya ikut batal.
+						</p>
+						<form method="post" action="/finance/owner/inject" enctype="multipart/form-data" class="mt-4 space-y-3">
+							@CsrfField(p)
+							<div class="grid grid-cols-2 gap-3">
+								<div>
+									<label for="inj_amount" class="t-caption mb-1.5 block text-ink-2">Nominal (Rp)</label>
+									<input id="inj_amount" name="amount" class="input tabular-nums" placeholder="0" required></input>
+								</div>
+								<div>
+									<label for="inj_date" class="t-caption mb-1.5 block text-ink-2">Tanggal</label>
+									<input id="inj_date" name="trx_date" type="date" value={ data.Today } class="input tabular-nums"></input>
+								</div>
+							</div>
+							<div>
+								<label for="inj_category" class="t-caption mb-1.5 block text-ink-2">Kategori</label>
+								<select id="inj_category" name="category_id" class="input">
+									<option value="0">Injeksi ke Perusahaan</option>
+									for _, c := range CategoryOptions(data.Categories, "out") {
+										if c.Scope == "owner" {
+											<option value={ itoa64(c.ID) }>{ c.Name }</option>
+										}
+									}
+								</select>
+							</div>
+							<input name="description" class="input" placeholder="Keterangan (opsional)"></input>
+							<input name="attachment" type="file" class="input py-2!" accept="image/*,application/pdf"></input>
+							<button type="submit" class="btn btn-primary w-full">Catat Injeksi</button>
+						</form>
+					</div>
+
+					<div class="card p-5">
+						<h2 class="t-h2 text-ink">Catat Transaksi Owner</h2>
+						<form method="post" action="/finance/owner" enctype="multipart/form-data" class="mt-4 space-y-3">
+							@CsrfField(p)
+							<div>
+								<label for="ow_type" class="t-caption mb-1.5 block text-ink-2">Jenis</label>
+								<select id="ow_type" name="type" class="input">
+									<option value="personal_expense">Pengeluaran</option>
+									<option value="personal_income">Pendapatan</option>
+								</select>
+							</div>
+							<div class="grid grid-cols-2 gap-3">
+								<div>
+									<label for="ow_amount" class="t-caption mb-1.5 block text-ink-2">Nominal (Rp)</label>
+									<input id="ow_amount" name="amount" class="input tabular-nums" placeholder="0" required></input>
+								</div>
+								<div>
+									<label for="ow_date" class="t-caption mb-1.5 block text-ink-2">Tanggal</label>
+									<input id="ow_date" name="trx_date" type="date" value={ data.Today } class="input tabular-nums"></input>
+								</div>
+							</div>
+							<div>
+								<label for="ow_category" class="t-caption mb-1.5 block text-ink-2">Kategori</label>
+								<select id="ow_category" name="category_id" class="input">
+									<option value="0">— tanpa kategori —</option>
+									for _, c := range data.Categories {
+										if c.Scope == "owner" {
+											<option value={ itoa64(c.ID) }>{ finance.DirectionLabel(c.Direction) } · { c.Name }</option>
+										}
+									}
+								</select>
+							</div>
+							<input name="description" class="input" placeholder="Keterangan"></input>
+							<input name="attachment" type="file" class="input py-2!" accept="image/*,application/pdf"></input>
+							<button type="submit" class="btn btn-primary w-full">Simpan Transaksi</button>
+						</form>
+					</div>
+
+					<div class="card p-5">
+						<details>
+							<summary class="t-h2 cursor-pointer text-ink">Kelola Kategori Owner</summary>
+							<form method="post" action="/finance/categories" class="mt-4 space-y-3">
+								@CsrfField(p)
+								<input type="hidden" name="scope" value="owner"></input>
+								<input type="hidden" name="back" value="/finance/owner"></input>
+								<div class="grid grid-cols-2 gap-3">
+									<div>
+										<label for="owc_direction" class="t-caption mb-1.5 block text-ink-2">Arah</label>
+										<select id="owc_direction" name="direction" class="input">
+											<option value="out">Keluar</option>
+											<option value="in">Masuk</option>
+										</select>
+									</div>
+									<div>
+										<label for="owc_name" class="t-caption mb-1.5 block text-ink-2">Nama</label>
+										<input id="owc_name" name="name" class="input" placeholder="mis. Cicilan Rumah"></input>
+									</div>
+								</div>
+								<button type="submit" class="btn btn-ghost w-full">Tambah Kategori</button>
+							</form>
+							<div class="mt-3 divide-y divide-line">
+								for _, c := range data.Categories {
+									<div class="flex items-center justify-between gap-2 py-2">
+										<span class="t-body text-ink">
+											@StatusBadge(finance.DirectionLabel(c.Direction), trxTone(c.Direction))
+											<span class="ml-2">{ c.Name }</span>
+										</span>
+										<form method="post" action={ templ.SafeURL("/finance/categories/" + itoa64(c.ID) + "/delete?back=/finance/owner") } onsubmit="return confirm('Hapus kategori ini?')">
+											@CsrfField(p)
+											<button type="submit" class="btn btn-ghost py-1! text-danger">Hapus</button>
+										</form>
+									</div>
+								}
+							</div>
+						</details>
+					</div>
+				}
+			</div>
+		</div>
+	</div>
+}

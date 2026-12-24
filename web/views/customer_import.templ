@@ -1,0 +1,168 @@
+package views
+
+import "axerp/internal/modules/customers"
+
+// CustomerImportPage is the CSV upload screen plus import history.
+templ CustomerImportPage(p Page, data CustomerImportData) {
+	@Layout(p, customerImportBody(p, data))
+}
+
+templ customerImportBody(p Page, data CustomerImportData) {
+	<div class="mx-auto max-w-4xl">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4"><div><h1 class="t-h1 text-ink">Impor Pelanggan</h1><p class="t-body mt-1 text-ink-2">Unggah CSV, periksa pratinjau per baris, lalu terapkan. Tidak ada data masuk sebelum Anda menekan Terapkan.</p></div><a href="/customers" class="btn btn-ghost">Ke Daftar Pelanggan</a></div>
+		<section class="card p-5 sm:p-6">
+			<h2 class="t-h2 text-ink">Unggah Berkas</h2>
+			<form method="post" action="/customers/import" enctype="multipart/form-data" class="mt-4 space-y-4">
+				@CsrfField(p)
+				<div><label for="file" class="t-caption mb-1.5 block text-ink-2">Berkas CSV</label> <input id="file" name="file" type="file" accept=".csv,text/csv" class="input py-2!" required/></div>
+				<button type="submit" class="btn btn-primary">
+					@Icon("download", "size-4")
+					Baca &amp; Pratinjau
+				</button>
+			</form>
+			<div class="mt-5 rounded-xl border border-line bg-surface-2 p-4">
+				<div class="t-caption mb-2 uppercase tracking-wider text-ink-2">Format yang didukung</div>
+				<p class="t-body text-ink">Baris pertama adalah header. Kolom yang dikenali (boleh sebagian, urutan bebas):</p>
+				<p class="t-caption mt-2 font-mono text-ink-2">nama, kode, telepon, email, alamat, desa, kota, paket, status, shareloc, ip, pppoe user, pppoe pass, router, sn modem, coverage</p>
+				<ul class="t-body mt-3 list-disc space-y-1 pl-5 text-ink-2">
+					<li><strong class="text-ink">nama</strong> wajib; baris tanpa nama akan ditandai error.</li>
+					<li><strong class="text-ink">kode</strong> dikosongkan? sistem membuat otomatis (CUST-000001).</li>
+					<li><strong class="text-ink">status</strong>: Aktif / Isolir / Bongkar (atau aktif, suspend, berhenti).</li>
+					<li><strong class="text-ink">shareloc</strong> menerima <span class="font-mono">-6.9147,107.6098</span> maupun link Google Maps.</li>
+					<li><strong class="text-ink">paket</strong> dicocokkan dengan nama paket yang sudah ada; bila tidak ketemu, paket dikosongkan.</li>
+					<li>Berkas dari Excel (pemisah titik koma) juga terbaca.</li>
+					if len(data.Packages) > 0 {
+						<li>
+							Paket tersedia saat ini:
+							for _, pkg := range data.Packages {
+								<span class="mr-2 inline-block rounded-md bg-surface px-2 py-0.5 font-mono text-[11px]">{ pkg.Name }</span>
+							}
+						</li>
+					}
+				</ul>
+			</div>
+		</section>
+		if len(data.Batches) == 0 {
+			<section class="card mt-5 p-8 text-center">
+				<p class="t-body text-ink-2">Belum ada berkas yang diimpor. Unggah CSV di atas untuk melihat pratinjau per baris.</p>
+			</section>
+		}
+		if len(data.Batches) > 0 {
+			<section class="card mt-5 overflow-hidden">
+				<div class="border-b border-line p-5"><h2 class="t-h2 text-ink">Riwayat Impor</h2></div>
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[720px] border-collapse">
+						<thead><tr><th class="table-th">Berkas</th><th class="table-th">Baris</th><th class="table-th">Valid</th><th class="table-th">Error</th><th class="table-th">Status</th><th class="table-th">Oleh</th><th class="table-th aksi-col text-right">Aksi</th></tr></thead>
+						<tbody>
+							for _, batch := range data.Batches {
+								<tr class="table-row">
+									<td class="table-td"><div class="font-medium text-ink">{ emptyDash(batch.Filename) }</div><div class="t-caption text-ink-3">{ batch.CreatedAt.In(jakarta()).Format("02 Jan 2006 15:04") }</div></td>
+									<td class="table-td tabular-nums">{ itoa(batch.Total) }</td>
+									<td class="table-td tabular-nums text-success">{ itoa(batch.Valid) }</td>
+									<td class="table-td tabular-nums text-danger">{ itoa(batch.Errors) }</td>
+									<td class="table-td">
+										@StatusBadge(importStatusLabel(batch.Status), importStatusTone(batch.Status))
+									</td>
+									<td class="table-td text-ink-2">{ batch.CreatedBy }</td>
+									<td class="table-td text-right"><a href={ templ.SafeURL("/customers/import/" + itoa64(batch.ID)) } class="btn btn-ghost py-1.5!">Lihat</a></td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</section>
+		}
+	</div>
+}
+
+// CustomerImportPreviewPage shows per-row results before committing.
+templ CustomerImportPreviewPage(p Page, batch customers.ImportBatch) {
+	@Layout(p, customerImportPreviewBody(p, batch))
+}
+
+templ customerImportPreviewBody(p Page, batch customers.ImportBatch) {
+	<div class="mx-auto max-w-6xl">
+		<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+			<div>
+				<div class="flex flex-wrap items-center gap-2">
+					<h1 class="t-h1 text-ink">Pratinjau Impor</h1>@StatusBadge(importStatusLabel(batch.Status), importStatusTone(batch.Status))
+				</div>
+				<p class="t-body mt-1 text-ink-2">{ emptyDash(batch.Filename) } · diunggah { batch.CreatedAt.In(jakarta()).Format("02 Jan 2006 15:04") } oleh { batch.CreatedBy }</p>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				if batch.Status == "preview" {
+					<form method="post" action={ templ.SafeURL("/customers/import/" + itoa64(batch.ID) + "/apply") } onsubmit="return confirm('Terapkan impor ini? Baris valid akan ditambahkan sekaligus.')">
+						@CsrfField(p)
+						<button type="submit" class="btn btn-primary" disabled={ batch.Valid == 0 }>
+							@Icon("check-circle", "size-4")
+							Terapkan { itoa(batch.Valid) } Baris Valid
+						</button>
+					</form>
+					<form method="post" action={ templ.SafeURL("/customers/import/" + itoa64(batch.ID) + "/cancel") } onsubmit="return confirm('Batalkan pratinjau ini?')">
+						@CsrfField(p)
+						<button type="submit" class="btn btn-ghost text-danger">Batalkan</button>
+					</form>
+				}
+				<a href="/customers/import" class="btn btn-ghost">Kembali</a>
+			</div>
+		</div>
+		<div class="grid grid-cols-3 gap-4">
+			@recapStat("Total Baris", itoa(batch.Total), "primary")
+			@recapStat("Siap Diimpor", itoa(batch.Valid), "success")
+			@recapStat("Perlu Diperbaiki", itoa(batch.Errors), "danger")
+		</div>
+		if batch.Errors > 0 {
+			<div class="mt-5 flex items-start gap-2.5 rounded-xl border border-warning/25 bg-warning/10 p-3.5">
+				<span class="mt-0.5 shrink-0 text-warning">
+					@Icon("alert-triangle", "size-4.5")
+				</span>
+				<p class="t-body text-ink">Baris dengan error akan dilewati. Perbaiki di berkas lalu unggah ulang bila ingin semuanya masuk — impor hanya memasukkan baris yang valid, dan seluruh proses dibatalkan bila ada kode yang bentrok.</p>
+			</div>
+		}
+		<div class="card mt-5 overflow-hidden">
+			<div class="overflow-x-auto">
+				<table class="w-full min-w-[1100px] border-collapse">
+					<thead><tr><th class="table-th">Baris</th><th class="table-th">Status</th><th class="table-th">Nama</th><th class="table-th">Kode</th><th class="table-th">Telepon</th><th class="table-th">Alamat</th><th class="table-th">Paket</th><th class="table-th">Lokasi</th><th class="table-th">Coverage</th></tr></thead>
+					<tbody>
+						for _, row := range batch.Rows {
+							<tr class="table-row">
+								<td class="table-td tabular-nums text-ink-3">{ itoa(row.Line) }</td>
+								<td class="table-td">
+									if row.Valid() {
+										<div class="flex flex-col gap-1">
+											@StatusBadge("Siap", "success")
+											for _, warning := range row.Warnings {
+												@StatusBadge(warning, "warning")
+											}
+										</div>
+									} else {
+										<div class="flex flex-col gap-1">
+											for _, errMsg := range row.Errors {
+												@StatusBadge(errMsg, "danger")
+											}
+										</div>
+									}
+								</td>
+								<td class="table-td font-medium text-ink">{ emptyDash(row.Name) }</td>
+								<td class="table-td font-mono text-[11px] text-ink-2">{ emptyDash(row.Code) }</td>
+								<td class="table-td tabular-nums text-ink-2">{ emptyDash(row.Phone) }</td>
+								<td class="table-td text-ink-2">{ emptyDash(row.Address) }</td>
+								<td class="table-td text-ink-2">{ emptyDash(row.Package) }</td>
+								<td class="table-td text-ink-2">
+									if row.Lat != nil && row.Lng != nil {
+										<a href={ templ.SafeURL("https://www.google.com/maps?q=" + formatFloat(*row.Lat) + "," + formatFloat(*row.Lng)) } target="_blank" rel="noopener" class="text-primary">Peta</a>
+									} else {
+										<span class="text-ink-3">—</span>
+									}
+								</td>
+								<td class="table-td">
+									@StatusBadge(customers.CoverageLabel(row.Coverage), customers.CoverageTone(row.Coverage))
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	</div>
+}

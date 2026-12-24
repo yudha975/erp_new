@@ -1,0 +1,228 @@
+package views
+
+import "strconv"
+
+// Dashboard is the KPI overview page (design spec §4–5): KPI cards above the
+// fold, main trend chart + activity panel, secondary chart + ticket table,
+// then bills / stock / attendance panels.
+templ Dashboard(p Page, d DashboardData) {
+	@Layout(p, dashboardContent(p, d))
+}
+
+templ dashboardContent(p Page, d DashboardData) {
+	@chartScript(d.Charts)
+	<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+		<div>
+			<h1 class="t-h1 text-ink">{ greeting() }, { p.User.Name }</h1>
+			<p class="t-body mt-1 text-ink-2">Ringkasan operasional hari ini — { todayLong() }</p>
+		</div>
+			<div class="flex items-center gap-2">
+				if p.Can("dash.report.view") {
+					<a href="/reports" class="btn btn-ghost">
+						@Icon("chart-bar", "size-4")
+						<span>Laporan</span>
+					</a>
+				}
+				if p.Can("tkt.ticket.manage") {
+					<a href="/tickets/new" class="btn btn-primary">
+						@Icon("plus", "size-4")
+						<span>Buat Tiket</span>
+					</a>
+				}
+			</div>
+		</div>
+
+		<div class="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+			for _, k := range d.KPIs {
+				@KpiCard(k)
+			}
+		</div>
+
+		<div class="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-3">
+			<div class="card p-5 xl:col-span-2">
+				<div class="flex flex-wrap items-start justify-between gap-4">
+					<div>
+						<h2 class="t-h2 text-ink">Arus Kas Operasional</h2>
+						<p class="t-caption mt-1 text-ink-2">
+							{ d.Period.Label() } · ubah periode lewat tombol kalender di atas
+						</p>
+					</div>
+					<div class="flex items-center gap-6">
+						<div>
+							<div class="t-caption text-ink-2">Pemasukan</div>
+							<div class="text-[15px] font-semibold tabular-nums text-ink">{ d.CashFlowIn }</div>
+						</div>
+						<div>
+							<div class="t-caption text-ink-2">Pengeluaran</div>
+							<div class="text-[15px] font-semibold tabular-nums text-ink">{ d.CashFlowOut }</div>
+						</div>
+					</div>
+				</div>
+				<div class="chart-slot mt-4 min-h-[300px]" x-data="apexChart('cashFlow')"></div>
+			</div>
+
+			<div class="card flex flex-col p-5">
+				@PanelTitle("Aktivitas Terbaru", "Dari seluruh modul")
+				<div class="scroll-slim mt-4 max-h-[330px] flex-1 space-y-1 overflow-y-auto pr-1">
+					if len(d.Activities) == 0 {
+						<p class="t-body text-ink-2">Belum ada aktivitas tercatat.</p>
+					}
+					for _, a := range d.Activities {
+						<div class="flex items-start gap-3 rounded-xl p-2.5 transition-colors hover:bg-surface-2">
+							<span class={ chipClass(a.Tone) }>
+								@Icon(a.Icon, "size-4.5")
+							</span>
+							<div class="min-w-0">
+								<p class="t-body text-ink">{ a.Text }</p>
+								<p class="t-caption mt-0.5 text-ink-3">{ a.Meta }</p>
+							</div>
+						</div>
+					}
+				</div>
+				<a href="/audit-log" class="t-caption mt-3 flex items-center justify-center gap-1.5 border-t border-line pt-3 text-primary transition-colors hover:text-primary-hover">
+					Lihat semua aktivitas
+					@Icon("arrow-right", "size-3.5")
+				</a>
+			</div>
+		</div>
+
+		<div class="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-3">
+			<div class="card p-5">
+				@PanelTitle("Pemasangan per Bulan", "Pelanggan baru aktif · 2026")
+				<div class="chart-slot mt-4 min-h-[260px]" x-data="apexChart('installations')"></div>
+			</div>
+
+			<div class="card xl:col-span-2">
+				<div class="flex flex-wrap items-center justify-between gap-3 p-5 pb-3">
+					@PanelTitle("Tiket Terbaru", "Perbaikan & pemasangan baru")
+					<a href="/tickets" class="btn btn-ghost py-1.5!">
+						Semua tiket
+						@Icon("arrow-right", "size-3.5")
+					</a>
+				</div>
+				<div class="overflow-x-auto">
+					<table class="w-full min-w-[680px] border-collapse">
+						<thead>
+							<tr>
+								<th class="table-th">No. Tiket</th>
+								<th class="table-th">Pelanggan</th>
+								<th class="table-th">Tipe</th>
+								<th class="table-th">Teknisi</th>
+								<th class="table-th">Status</th>
+								<th class="table-th text-right">Waktu</th>
+							</tr>
+						</thead>
+						<tbody>
+							if len(d.Tickets) == 0 {
+								<tr><td class="table-td text-ink-2" colspan="5">Tidak ada tiket terbuka.</td></tr>
+							}
+							for _, t := range d.Tickets {
+								<tr class="table-row">
+									<td class="table-td font-medium">{ t.No }</td>
+									<td class="table-td">{ t.Customer }</td>
+									<td class="table-td text-ink-2">{ t.Type }</td>
+									<td class="table-td text-ink-2">{ t.Technician }</td>
+									<td class="table-td">@StatusBadge(t.Status, t.StatusTone)</td>
+									<td class="table-td text-right tabular-nums text-ink-2">{ t.Time }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</div>
+		</div>
+
+		<div class="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-3">
+			<div class="card p-5">
+				@PanelTitle("Tagihan Mendatang", "7 hari ke depan")
+				<div class="mt-4 space-y-1">
+					if len(d.Bills) == 0 {
+						<p class="t-body text-ink-2">Tidak ada tagihan dalam 7 hari ke depan.</p>
+					}
+					for _, b := range d.Bills {
+						<div class="flex items-center justify-between gap-3 rounded-xl p-2.5 transition-colors hover:bg-surface-2">
+							<div class="flex min-w-0 items-center gap-3">
+								<span class={ chipClass("primary") }>
+									@Icon("receipt", "size-4.5")
+								</span>
+								<div class="min-w-0">
+									<p class="t-body truncate text-ink">{ b.Name }</p>
+									<p class="t-caption tabular-nums text-ink-3">{ b.Amount }</p>
+								</div>
+							</div>
+							@StatusBadge(b.Due, b.DueTone)
+						</div>
+					}
+				</div>
+				<a href="/finance/bills" class="t-caption mt-3 flex items-center justify-center gap-1.5 border-t border-line pt-3 text-primary transition-colors hover:text-primary-hover">
+					Kelola tagihan
+					@Icon("arrow-right", "size-3.5")
+				</a>
+			</div>
+
+			<div class="card p-5">
+				@PanelTitle("Stok Menipis", "Di bawah stok minimum")
+				<div class="mt-5 space-y-4">
+					if len(d.LowStock) == 0 {
+						<p class="t-body text-ink-2">Semua stok di atas batas minimum.</p>
+					}
+					for _, s := range d.LowStock {
+						<div>
+							<div class="flex items-center justify-between gap-3">
+								<span class="t-body truncate text-ink">{ s.Name }</span>
+								<span class="t-caption tabular-nums text-ink-2">{ s.Qty } / min { s.Min }</span>
+							</div>
+							<div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-ink-3/15">
+								<div class={ barClass(s.Tone) } style={ "width: " + strconv.Itoa(s.Pct) + "%" }></div>
+							</div>
+						</div>
+					}
+				</div>
+				<a href="/inventory" class="t-caption mt-5 flex items-center justify-center gap-1.5 border-t border-line pt-3 text-primary transition-colors hover:text-primary-hover">
+					Lihat inventaris
+					@Icon("arrow-right", "size-3.5")
+				</a>
+			</div>
+
+			<div class="card p-5">
+				@PanelTitle("Absensi Hari Ini", todayLong())
+				<div class="mt-4 grid grid-cols-2 gap-3">
+					for _, a := range d.Attendance {
+						<div class="rounded-xl border border-line bg-surface-2 p-3.5">
+							<div class="t-caption flex items-center gap-1.5 text-ink-2">
+								<span class={ "size-2 shrink-0 rounded-full " + dotClass(a.Tone) }></span>
+								{ a.Label }
+							</div>
+							<div class="mt-1.5 text-2xl font-bold tabular-nums text-ink">{ a.Value }</div>
+						</div>
+					}
+				</div>
+				<a href="/attendance" class="t-caption mt-5 flex items-center justify-center gap-1.5 border-t border-line pt-3 text-primary transition-colors hover:text-primary-hover">
+					Rekap absensi
+					@Icon("arrow-right", "size-3.5")
+				</a>
+			</div>
+		</div>
+}
+
+// PlaceholderPage keeps every sidebar route navigable before its module ships.
+templ PlaceholderPage(p Page, title string) {
+	@Layout(p, placeholderContent(title))
+}
+
+templ placeholderContent(title string) {
+		<div class="card flex flex-col items-center justify-center gap-3 p-14 text-center sm:p-20">
+			<span class="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary">
+				@Icon("settings", "size-7")
+			</span>
+			<h2 class="t-h2 mt-2 text-ink">Modul { title } segera hadir</h2>
+			<p class="t-body max-w-md text-ink-2">
+				Halaman ini belum dibangun. Saat ini fokus tahap awal ada pada Login dan Dashboard, sesuai urutan milestone pada implementation plan.
+			</p>
+			<a href="/dashboard" class="btn btn-primary mt-2">
+				@Icon("dashboard", "size-4")
+				Kembali ke Dashboard
+			</a>
+		</div>
+}
+

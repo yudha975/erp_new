@@ -1,0 +1,27 @@
+# Reverse proxy with automatic TLS (Let's Encrypt) for the ERP host.
+# Replace the hostname with the company's real domain before deploying.
+axerp.example.com {
+	encode zstd gzip
+
+	# Uploads can be large (8 MB cap in the app) but nothing else should be.
+	request_body {
+		max_size 12MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+
+	reverse_proxy app:8080
+
+	log {
+		output file /data/access.log {
+			roll_size 20mb
+			roll_keep 10
+		}
+	}
+}
