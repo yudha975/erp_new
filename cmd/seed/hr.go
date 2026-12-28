@@ -42,7 +42,8 @@ type employeeSeed struct {
 	BankAccount string
 }
 
-func seedHR(ctx context.Context, d *db.DB, tenantID int64) error {
+// seedHRMaster installs departments, positions and shifts.
+func seedHRMaster(ctx context.Context, d *db.DB, tenantID int64) error {
 	departments := []departmentSeed{
 		{"Operasional", "OPS"},
 		{"NOC", "NOC"},
@@ -91,6 +92,14 @@ func seedHR(ctx context.Context, d *db.DB, tenantID int64) error {
 			tenantID, sh.Name, sh.Start, sh.End, sh.GraceMinutes, sh.WorkDays); err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+func seedHR(ctx context.Context, d *db.DB, tenantID int64) error {
+	if err := seedHRMaster(ctx, d, tenantID); err != nil {
+		return err
 	}
 
 	employees := []employeeSeed{

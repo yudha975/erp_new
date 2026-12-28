@@ -1,7 +1,7 @@
 TEST_DB_URL  ?= postgres://erp_owner:erp_owner_dev@localhost:5432/axerp_test?sslmode=disable
 TEST_APP_URL ?= postgres://erp_app:erp_app_dev@localhost:5432/axerp_test?sslmode=disable
 
-.PHONY: dev generate build-assets build run test tidy db-setup migrate seed reset-db test-isolation backup restore-drill
+.PHONY: dev generate build-assets build run test tidy db-setup migrate seed init reset-db test-isolation backup restore-drill
 
 BIN := bin/ax-erp
 
@@ -36,6 +36,10 @@ migrate:
 ## seed: tenant, permission catalog, roles, demo users, settings
 seed:
 	go run ./cmd/seed
+
+## init: what a real installation needs (roles, settings, one owner), without demo data
+init:
+	go run ./cmd/seed -init
 
 ## test-isolation: create the throwaway test database, seed it, and prove tenant
 ## isolation and permissions (RLS coverage, cross-tenant reads/writes, route × role matrix)
