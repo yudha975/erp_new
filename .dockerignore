@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+!.env.example
+node_modules
+web/dist
+bin
+# Local uploads and dumps, not internal/platform/storage
+/storage
+/backups
+# A program that was built on someone's laptop
+/axerp
