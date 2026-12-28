@@ -45,7 +45,33 @@ Postgres must **not** be reachable from the internet. Only the proxy's 80/443 ar
 
 ## 2. First install
 
-### 2a. Docker Compose (recommended)
+### 2.0 One container (quickest)
+
+The image carries PostgreSQL 16. It makes its own secrets, database, schema and first account, so
+the only thing to provide is a volume at `/data`. Give it 1 GB of memory.
+
+```bash
+docker build -t axerp .
+docker run -d --name axerp --restart unless-stopped -m 1g -p 127.0.0.1:8080:8080 -v axerp-data:/data axerp
+docker logs axerp      # shows the username and password for the first login
+```
+
+On a platform that builds the repository's Dockerfile (Klotok, Coolify, Dokploy): choose the
+repository, mount a volume at `/data`, leave **all variables empty**, and use a domain with HTTPS.
+Login does not work over plain HTTP, because `APP_ENV=production` uses secure cookies.
+
+- `/data` holds the database, uploads, secrets and backups. Without a volume there the container
+  refuses to start. Use one container per volume.
+- `ADMIN_USERNAME` and `ADMIN_PASSWORD` choose the first login. They are read once. Either way a new
+  password is asked for after signing in.
+- An update migrates the database by itself, after a backup. A backup is also made every day in
+  `/data/backups` and kept for `BACKUP_RETAIN_DAYS` (7). They are on the same disk as the database,
+  so **copy them elsewhere too**.
+- There is no demo data. `make seed` is for development only: its accounts have public passwords.
+- As soon as `DATABASE_URL` is set, none of this happens and the container runs only the app, as in
+  2a.
+
+### 2a. Docker Compose (separate database)
 
 ```bash
 git clone <repo> /opt/axerp && cd /opt/axerp

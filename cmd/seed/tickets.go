@@ -87,11 +87,15 @@ var waTemplateSeeds = []waTemplateSeed{
 			"Teknisi: {{technician}}\n" +
 			"Penyelesaian: {{resolution}}",
 	},
+	{
+		// Same text as migration 0026, which only reaches tenants that already exist.
+		Key: "backup_result", Name: "Hasil backup harian", TargetMode: "personal",
+		Body: "*AXERP — hasil backup*\n\nStatus: {{status}}\nBerkas: {{file}}\nUkuran: {{size}}\nJumlah baris: {{rows}}\nWaktu: {{date}} {{time}}\n\n{{message}}",
+	},
 }
 
-// seedTickets installs the WhatsApp templates and a few demo tickets covering
-// the three states (open, in progress, done).
-func seedTickets(ctx context.Context, d *db.DB, tenantID int64) error {
+// seedTemplates installs the WhatsApp templates.
+func seedTemplates(ctx context.Context, d *db.DB, tenantID int64) error {
 	for _, tpl := range waTemplateSeeds {
 		if _, err := d.Pool.Exec(ctx, `
 			INSERT INTO wa_templates (tenant_id, key, name, body, target_mode)
@@ -100,6 +104,16 @@ func seedTickets(ctx context.Context, d *db.DB, tenantID int64) error {
 			tenantID, tpl.Key, tpl.Name, tpl.Body, tpl.TargetMode); err != nil {
 			return fmt.Errorf("seed template %s: %w", tpl.Key, err)
 		}
+	}
+
+	return nil
+}
+
+// seedTickets installs the WhatsApp templates and a few demo tickets covering
+// the three states (open, in progress, done).
+func seedTickets(ctx context.Context, d *db.DB, tenantID int64) error {
+	if err := seedTemplates(ctx, d, tenantID); err != nil {
+		return err
 	}
 
 	type ticketSeed struct {

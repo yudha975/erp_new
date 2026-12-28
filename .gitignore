@@ -10,7 +10,7 @@ bin/
 
 # Local env & storage
 .env
-storage/
+/storage/
 
 # OS
 .DS_Store

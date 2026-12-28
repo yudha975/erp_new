@@ -12,6 +12,9 @@ import (
 // two books is visible from day one. It also backfills the cash-in for every sales
 // order payment that was recorded before the cash book existed.
 func seedFinance(ctx context.Context, d *db.DB, tenantID int64) error {
+	if err := seedCashCategories(ctx, d, tenantID); err != nil {
+		return err
+	}
 	if err := seedBills(ctx, d, tenantID); err != nil {
 		return err
 	}
@@ -208,4 +211,41 @@ func seedOwnerDemo(ctx context.Context, d *db.DB, tenantID int64) error {
 
 	_, err := d.Pool.Exec(ctx, `UPDATE owner_transactions SET cash_transaction_id = $2 WHERE id = $1`, ownerID, cashID)
 	return err
+}
+
+// seedCashCategories installs the chart of accounts. Migration 0015 does the same, but
+// only for tenants that exist when it runs, and a new database has none yet.
+func seedCashCategories(ctx context.Context, d *db.DB, tenantID int64) error {
+	categories := []struct {
+		Scope, Direction, Name string
+		SortOrder              int
+	}{
+		{"operational", "in", "Pembayaran Pelanggan", 10},
+		{"operational", "in", "Injeksi Owner", 20},
+		{"operational", "in", "Penjualan Perangkat", 30},
+		{"operational", "in", "Pendapatan Lain", 40},
+		{"operational", "out", "Tagihan Rutin", 10},
+		{"operational", "out", "Pembelian Barang", 20},
+		{"operational", "out", "Fee Teknisi & Sales", 30},
+		{"operational", "out", "Reimbursement", 40},
+		{"operational", "out", "Transport & Perjalanan", 50},
+		{"operational", "out", "Biaya Operasional", 60},
+		{"operational", "out", "Lain-lain", 70},
+		{"owner", "in", "Pendapatan Owner", 10},
+		{"owner", "in", "Pencairan Modal", 20},
+		{"owner", "out", "Pengeluaran Pribadi", 10},
+		{"owner", "out", "Injeksi ke Perusahaan", 20},
+		{"owner", "out", "Gaji Karyawan", 30},
+		{"owner", "out", "Pajak & BPJS", 40},
+	}
+	for _, c := range categories {
+		if _, err := d.Pool.Exec(ctx, `
+			INSERT INTO cash_categories (tenant_id, scope, direction, name, sort_order)
+			VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (tenant_id, scope, direction, name) DO NOTHING`,
+			tenantID, c.Scope, c.Direction, c.Name, c.SortOrder); err != nil {
+			return fmt.Errorf("seed cash category %s: %w", c.Name, err)
+		}
+	}
+	return nil
 }

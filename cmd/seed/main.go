@@ -1,12 +1,14 @@
 // Command seed provisions the tenant, permission catalog, roles, demo users and
 // default settings. It runs as the owner role (erp_owner) and is idempotent.
 //
-//	go run ./cmd/seed
+//	go run ./cmd/seed         # demo company, for development
+//	go run ./cmd/seed -init   # what a real installation needs, without demo data
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -25,6 +27,9 @@ type roleSeed struct {
 }
 
 func main() {
+	initOnly := flag.Bool("init", false, "prepare a real installation: no demo data, one owner account")
+	flag.Parse()
+
 	cfg, err := config.Load()
 	if err != nil {
 		slog.Error("config", "err", err)
@@ -64,6 +69,15 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Println("baseline permissions ready (setiap role bisa mengajukan cuti/klaim/kasbon)")
+
+	if *initOnly {
+		if err := initialise(ctx, database, tenantID, roleIDs); err != nil {
+			slog.Error("init", "err", err)
+			os.Exit(1)
+		}
+		fmt.Println("init complete")
+		return
+	}
 
 	if err := upsertUsers(ctx, database, tenantID, roleIDs); err != nil {
 		slog.Error("users", "err", err)
