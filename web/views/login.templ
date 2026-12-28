@@ -5,7 +5,7 @@ templ LoginPage(p Page, username string, errMsg string, notice string) {
 	<!DOCTYPE html>
 	<html lang="id" class="h-full">
 		<head>
-			@Head("Masuk")
+			@Head("Masuk", p.Brand)
 		</head>
 		<body class="min-h-full bg-app font-sans text-ink antialiased">
 			<div class="flex min-h-screen" x-data="loginForm">
@@ -16,10 +16,14 @@ templ LoginPage(p Page, username string, errMsg string, notice string) {
 
 					<div class="relative">
 						<div class="flex items-center gap-3">
-							<div class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-primary to-accent-mid text-base font-bold text-white">Ax</div>
+							if p.Brand.FaviconURL != "" {
+								<img src={ templ.SafeURL(p.Brand.FaviconURL) } alt={ p.Brand.HeaderText() } class="size-10 shrink-0 rounded-xl bg-white/10 object-contain p-1"></img>
+							} else {
+								<div class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-primary to-accent-mid text-base font-bold text-white">{ p.Brand.MonogramText() }</div>
+							}
 							<div>
-								<div class="text-base font-semibold text-white">AXERP</div>
-								<div class="t-caption text-sidebar-ink">ISP Management Platform</div>
+								<div class="text-base font-semibold text-white">{ p.Brand.HeaderText() }</div>
+								<div class="t-caption text-sidebar-ink">{ p.Brand.SubtitleText() }</div>
 							</div>
 						</div>
 
@@ -37,17 +41,21 @@ templ LoginPage(p Page, username string, errMsg string, notice string) {
 						</ul>
 					</div>
 
-					<div class="t-caption relative text-sidebar-ink/70">© 2026 AXERP · HRIS · Ticketing · Keuangan · Inventaris</div>
+					<div class="t-caption relative text-sidebar-ink/70">© 2026 { p.Brand.TitleText() } · HRIS · Ticketing · Keuangan · Inventaris</div>
 				</div>
 
 				<!-- Form panel -->
 				<div class="flex flex-1 items-center justify-center p-6 sm:p-10">
 					<div class="w-full max-w-[404px]">
 						<div class="mb-8 flex items-center gap-3 lg:hidden">
-							<div class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-primary to-accent-mid text-base font-bold text-white">Ax</div>
+							if p.Brand.FaviconURL != "" {
+								<img src={ templ.SafeURL(p.Brand.FaviconURL) } alt={ p.Brand.HeaderText() } class="size-10 shrink-0 rounded-xl bg-surface-2 object-contain p-1"></img>
+							} else {
+								<div class="grid size-10 place-items-center rounded-xl bg-gradient-to-br from-primary to-accent-mid text-base font-bold text-white">{ p.Brand.MonogramText() }</div>
+							}
 							<div>
-								<div class="text-base font-semibold text-ink">AXERP</div>
-								<div class="t-caption text-ink-2">ISP Management Platform</div>
+								<div class="text-base font-semibold text-ink">{ p.Brand.HeaderText() }</div>
+								<div class="t-caption text-ink-2">{ p.Brand.SubtitleText() }</div>
 							</div>
 						</div>
 
@@ -152,7 +160,7 @@ templ ForgotPasswordPage(p Page) {
 	<!DOCTYPE html>
 	<html lang="id" class="h-full">
 		<head>
-			@Head("Lupa Password")
+			@Head("Lupa Password", p.Brand)
 		</head>
 		<body class="flex min-h-screen items-center justify-center bg-app p-6 font-sans text-ink antialiased">
 			<div class="card w-full max-w-md p-8 text-center">

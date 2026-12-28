@@ -71,10 +71,10 @@ type App struct {
 	companyCache map[int64]companyCacheEntry
 }
 
-// companyCacheEntry avoids a settings read on every page render; the company name
-// changes about never, but the print header needs it on every printed page.
+// companyCacheEntry avoids a settings read on every page render; the company
+// branding changes rarely, and SettingsSave invalidates this cache immediately.
 type companyCacheEntry struct {
-	name      string
+	company   settings.Company
 	fetchedAt time.Time
 }
 
@@ -185,6 +185,8 @@ func (a *App) routes() chi.Router {
 	r.Post("/internal/backup-alert", a.BackupAlert)
 
 	r.Handle("/static/*", staticHandler(views.StaticDir()))
+	r.Get("/branding/favicon", a.BrandingFavicon)
+	r.Get("/favicon.ico", a.BrandingFavicon)
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
@@ -740,45 +742,127 @@ func (a *App) page(r *http.Request, title, active string) views.Page {
 	}
 	p.FlashKind, p.FlashMsg = a.popFlash(r)
 	if principal, ok := authn.FromContext(r.Context()); ok {
-		p.Company = a.companyName(r, principal.TenantID)
+		company := a.companySettings(r.Context(), principal.TenantID)
+		p.Company = company.Name
+		p.Brand = brandFromCompany(company)
 	}
 	return p
 }
 
-// companyName resolves the tenant's company name for the printed header, caching it
-// briefly so it costs nothing per page. A failed read is not cached.
-func (a *App) companyName(r *http.Request, tenantID int64) string {
+// companySettings resolves the tenant's company settings for the shell header,
+// tab title, favicon and print header, caching it briefly so it costs nothing
+// per page. A failed read is not cached.
+func (a *App) companySettings(ctx context.Context, tenantID int64) settings.Company {
+	if tenantID <= 0 {
+		return settings.Defaults().Company
+	}
 	a.companyMu.Lock()
 	if entry, ok := a.companyCache[tenantID]; ok && time.Since(entry.fetchedAt) < 10*time.Minute {
 		a.companyMu.Unlock()
-		return entry.name
+		return entry.company
 	}
 	a.companyMu.Unlock()
 
-	all, err := a.Settings.Load(r.Context(), tenantID)
+	all, err := a.Settings.Load(ctx, tenantID)
 	if err != nil {
-		slog.Error("page: company name", "err", err)
-		return ""
+		slog.Error("page: company settings", "err", err)
+		return settings.Company{}
 	}
 
 	a.companyMu.Lock()
 	if a.companyCache == nil {
 		a.companyCache = map[int64]companyCacheEntry{}
 	}
-	a.companyCache[tenantID] = companyCacheEntry{name: all.Company.Name, fetchedAt: time.Now()}
+	a.companyCache[tenantID] = companyCacheEntry{company: all.Company, fetchedAt: time.Now()}
 	a.companyMu.Unlock()
-	return all.Company.Name
+	return all.Company
+}
+
+func (a *App) invalidateCompanyCache(tenantID int64) {
+	a.companyMu.Lock()
+	delete(a.companyCache, tenantID)
+	a.companyMu.Unlock()
+}
+
+func (a *App) defaultTenantID(ctx context.Context) int64 {
+	var tenantID int64
+	if err := a.DB.Pool.QueryRow(ctx,
+		`SELECT id FROM tenants WHERE status = 'active' ORDER BY id LIMIT 1`).Scan(&tenantID); err != nil {
+		return 0
+	}
+	return tenantID
+}
+
+func brandFromCompany(c settings.Company) views.Brand {
+	b := views.Brand{
+		Title:    strings.TrimSpace(c.AppTitle),
+		Header:   strings.TrimSpace(c.HeaderTitle),
+		Subtitle: strings.TrimSpace(c.HeaderSubtitle),
+	}
+	if b.Title == "" && strings.TrimSpace(c.Name) != "" {
+		b.Title = strings.TrimSpace(c.Name)
+	}
+	if b.Header == "" && strings.TrimSpace(c.Name) != "" {
+		b.Header = strings.TrimSpace(c.Name)
+	}
+	if strings.TrimSpace(c.FaviconKey) != "" {
+		b.FaviconMime = strings.TrimSpace(c.FaviconMime)
+		if b.FaviconMime == "" {
+			b.FaviconMime = "image/png"
+		}
+		if v := strings.TrimSpace(c.FaviconVersion); v != "" {
+			b.FaviconURL = "/branding/favicon?v=" + v
+		} else {
+			b.FaviconURL = "/branding/favicon"
+		}
+	}
+	b.Monogram = brandMonogram(b.HeaderText())
+	return b
+}
+
+func brandMonogram(name string) string {
+	words := strings.Fields(name)
+	switch len(words) {
+	case 0:
+		return "Ax"
+	case 1:
+		runes := []rune(words[0])
+		if len(runes) >= 2 {
+			return string(runes[:2])
+		}
+		return string(runes)
+	default:
+		first := []rune(words[0])[0]
+		second := []rune(words[1])[0]
+		return strings.ToUpper(string([]rune{first, second}))
+	}
 }
 
 func (a *App) guestPage(r *http.Request, title string) views.Page {
 	kind, msg := a.popFlash(r)
-	return views.Page{Title: title, CSRFToken: a.csrfToken(r), FlashKind: kind, FlashMsg: msg}
+	company := a.companySettings(r.Context(), a.defaultTenantID(r.Context()))
+	return views.Page{
+		Title:     title,
+		CSRFToken: a.csrfToken(r),
+		FlashKind: kind,
+		FlashMsg:  msg,
+		Company:   company.Name,
+		Brand:     brandFromCompany(company),
+	}
 }
 
 // plainPage builds a page model without touching the session — used by error
 // paths that may run before the session middleware (e.g. a rejected CSRF token).
 func (a *App) plainPage(title string) views.Page {
-	return views.Page{Title: title}
+	p := views.Page{Title: title}
+	if a.DB != nil {
+		ctx, cancel := contextWithTimeout(context.Background())
+		defer cancel()
+		company := a.companySettings(ctx, a.defaultTenantID(ctx))
+		p.Company = company.Name
+		p.Brand = brandFromCompany(company)
+	}
+	return p
 }
 
 func (a *App) flash(r *http.Request, kind, msg string) {

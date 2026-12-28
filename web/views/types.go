@@ -28,6 +28,45 @@ type NotifSummary struct {
 
 func (n NotifSummary) Total() int { return n.OpenTickets + n.PendingApprovals + n.DueBills }
 
+// Brand holds tenant-configurable identity shown in the browser tab title,
+// favicon, sidebar header, and login screen.
+type Brand struct {
+	Title       string
+	Header      string
+	Subtitle    string
+	FaviconURL  string
+	FaviconMime string
+	Monogram    string
+}
+
+func (b Brand) TitleText() string {
+	if b.Title != "" {
+		return b.Title
+	}
+	return "AXERP"
+}
+
+func (b Brand) HeaderText() string {
+	if b.Header != "" {
+		return b.Header
+	}
+	return "AXERP"
+}
+
+func (b Brand) SubtitleText() string {
+	if b.Subtitle != "" {
+		return b.Subtitle
+	}
+	return "ISP Management"
+}
+
+func (b Brand) MonogramText() string {
+	if b.Monogram != "" {
+		return b.Monogram
+	}
+	return "Ax"
+}
+
 type Page struct {
 	Title     string
 	Active    string
@@ -46,6 +85,7 @@ type Page struct {
 	// Company labels the printed sheet, where the sidebar that normally carries the
 	// brand is hidden.
 	Company string
+	Brand   Brand
 }
 
 // Can reports whether the signed-in user holds a permission.

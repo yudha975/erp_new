@@ -24,13 +24,19 @@ const (
 type Store struct{ DB *db.DB }
 
 type Company struct {
-	Name      string `json:"name"`
-	LegalName string `json:"legal_name"`
-	Address   string `json:"address"`
-	Phone     string `json:"phone"`
-	Email     string `json:"email"`
-	Website   string `json:"website"`
-	Timezone  string `json:"timezone"`
+	Name           string `json:"name"`
+	LegalName      string `json:"legal_name"`
+	Address        string `json:"address"`
+	Phone          string `json:"phone"`
+	Email          string `json:"email"`
+	Website        string `json:"website"`
+	Timezone       string `json:"timezone"`
+	AppTitle       string `json:"app_title,omitempty"`
+	HeaderTitle    string `json:"header_title,omitempty"`
+	HeaderSubtitle string `json:"header_subtitle,omitempty"`
+	FaviconKey     string `json:"favicon_key,omitempty"`
+	FaviconMime    string `json:"favicon_mime,omitempty"`
+	FaviconVersion string `json:"favicon_version,omitempty"`
 }
 
 type Geofence struct {

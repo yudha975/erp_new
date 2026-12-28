@@ -1,11 +1,17 @@
 package views
 
 // Head is shared <head> content for both shells (app + auth pages).
-templ Head(title string) {
+templ Head(title string, b Brand) {
 	<meta charset="utf-8"></meta>
 	<meta name="viewport" content="width=device-width, initial-scale=1"></meta>
-	<title>{ title } · AXERP</title>
-	<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23219BF8'/%3E%3Ctext x='16' y='22' font-family='Inter,Arial,sans-serif' font-size='15' font-weight='700' fill='white' text-anchor='middle'%3EAx%3C/text%3E%3C/svg%3E"></link>
+	<title>{ title } · { b.TitleText() }</title>
+	if b.FaviconURL != "" {
+		<link rel="icon" type={ b.FaviconMime } href={ templ.SafeURL(b.FaviconURL) }></link>
+		<link rel="shortcut icon" type={ b.FaviconMime } href={ templ.SafeURL(b.FaviconURL) }></link>
+		<link rel="apple-touch-icon" href={ templ.SafeURL(b.FaviconURL) }></link>
+	} else {
+		<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23219BF8'/%3E%3Ctext x='16' y='22' font-family='Inter,Arial,sans-serif' font-size='15' font-weight='700' fill='white' text-anchor='middle'%3EAx%3C/text%3E%3C/svg%3E"></link>
+	}
 	<script>
 		var __t = localStorage.getItem('ax-theme');
 		if (__t === 'dark' || (!__t && window.matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark');
@@ -21,7 +27,7 @@ templ Layout(p Page, content templ.Component) {
 	<!DOCTYPE html>
 	<html lang="id" class="h-full">
 		<head>
-			@Head(p.Title)
+			@Head(p.Title, p.Brand)
 		</head>
 		<body class="min-h-full bg-app font-sans text-ink antialiased">
 			<div x-data :data-nav="$store.ui.sidebarCollapsed ? 'collapsed' : 'expanded'" :data-mobile-nav="$store.ui.mobileNav ? 'open' : 'closed'">
@@ -36,7 +42,7 @@ templ Layout(p Page, content templ.Component) {
 									if p.Company != "" {
 										{ p.Company }
 									} else {
-										AXERP
+										{ p.Brand.HeaderText() }
 									}
 								</span>
 								<span class="text-xs text-slate-600">Dicetak { nowLabel() }</span>
@@ -71,10 +77,14 @@ templ FlashAlert(p Page) {
 templ Sidebar(p Page) {
 	<aside class="shell-sidebar no-print fixed inset-y-0 left-0 z-40 flex flex-col bg-sidebar">
 		<div class="brand flex h-[72px] shrink-0 items-center gap-3 border-b border-white/5 px-4">
-			<div class="grid size-9 shrink-0 place-items-center rounded-[10px] bg-gradient-to-br from-primary to-accent-mid text-sm font-bold text-white">Ax</div>
+			if p.Brand.FaviconURL != "" {
+				<img src={ templ.SafeURL(p.Brand.FaviconURL) } alt={ p.Brand.HeaderText() } class="size-9 shrink-0 rounded-[10px] bg-white/10 object-contain p-1"></img>
+			} else {
+				<div class="grid size-9 shrink-0 place-items-center rounded-[10px] bg-gradient-to-br from-primary to-accent-mid text-sm font-bold text-white">{ p.Brand.MonogramText() }</div>
+			}
 			<div class="brand-text min-w-0">
-				<div class="truncate text-[15px] font-semibold text-white">AXERP</div>
-				<div class="t-caption truncate text-sidebar-ink">ISP Management</div>
+				<div class="truncate text-[15px] font-semibold text-white">{ p.Brand.HeaderText() }</div>
+				<div class="t-caption truncate text-sidebar-ink">{ p.Brand.SubtitleText() }</div>
 			</div>
 		</div>
 

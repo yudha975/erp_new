@@ -31,10 +31,10 @@ templ settingsBody(p Page, all settings.All, flows map[string][]string, roles []
 					<span class={ chipClass("primary") }>@Icon("landmark", "size-4.5")</span>
 					<div>
 						<h2 class="t-h2 text-ink">Perusahaan</h2>
-						<p class="t-caption text-ink-2">Identitas yang tampil pada slip gaji, invoice, dan laporan.</p>
+						<p class="t-caption text-ink-2">Identitas dan tampilan aplikasi yang tampil pada tab browser, header, halaman masuk, slip gaji, invoice, dan laporan.</p>
 					</div>
 				</div>
-				<form method="post" action="/settings/company" class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<form method="post" action="/settings/company" enctype="multipart/form-data" class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
 					@CsrfField(p)
 					<div>
 						<label for="company_name" class="t-caption mb-1.5 block text-ink-2">Nama perusahaan</label>
@@ -63,6 +63,44 @@ templ settingsBody(p Page, all settings.All, flows map[string][]string, roles []
 					<div>
 						<label for="company_tz" class="t-caption mb-1.5 block text-ink-2">Zona waktu</label>
 						<input id="company_tz" name="timezone" class="input" value={ all.Company.Timezone } { disabledAttr(!canWrite)... }></input>
+					</div>
+
+					<div class="mt-2 border-t border-line pt-4 sm:col-span-2">
+						<h3 class="t-body font-semibold text-ink">Tampilan &amp; Branding Aplikasi</h3>
+						<p class="t-caption mt-0.5 text-ink-2">Kosongkan kolom teks untuk memakai nama perusahaan atau nilai bawaan.</p>
+					</div>
+					<div>
+						<label for="company_app_title" class="t-caption mb-1.5 block text-ink-2">Judul tab browser (Title)</label>
+						<input id="company_app_title" name="app_title" class="input" placeholder="mis. Ax Network" value={ all.Company.AppTitle } { disabledAttr(!canWrite)... }></input>
+						<p class="t-caption mt-1 text-ink-3">Tampil di tab browser sebagai &ldquo;Halaman · { p.Brand.TitleText() }&rdquo;.</p>
+					</div>
+					<div>
+						<label for="company_header_title" class="t-caption mb-1.5 block text-ink-2">Nama header (Sidebar &amp; Login)</label>
+						<input id="company_header_title" name="header_title" class="input" placeholder="mis. Ax Network" value={ all.Company.HeaderTitle } { disabledAttr(!canWrite)... }></input>
+					</div>
+					<div class="sm:col-span-2">
+						<label for="company_header_subtitle" class="t-caption mb-1.5 block text-ink-2">Subtitle header</label>
+						<input id="company_header_subtitle" name="header_subtitle" class="input" placeholder="mis. ISP Management" value={ all.Company.HeaderSubtitle } { disabledAttr(!canWrite)... }></input>
+					</div>
+					<div class="sm:col-span-2">
+						<label for="company_favicon" class="t-caption mb-1.5 block text-ink-2">Favicon &amp; ikon aplikasi</label>
+						<div class="flex flex-wrap items-center gap-4 rounded-xl border border-line bg-surface-2/60 p-3.5">
+							if p.Brand.FaviconURL != "" {
+								<img src={ templ.SafeURL(p.Brand.FaviconURL) } alt={ p.Brand.HeaderText() } class="size-12 shrink-0 rounded-xl border border-line bg-surface object-contain p-1"></img>
+							} else {
+								<div class="grid size-12 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary to-accent-mid text-base font-bold text-white">{ p.Brand.MonogramText() }</div>
+							}
+							<div class="min-w-0 flex-1 space-y-2">
+								<input id="company_favicon" name="favicon" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.ico,image/png,image/jpeg,image/webp,image/gif,image/x-icon" class="block w-full text-sm text-ink-2 file:mr-3 file:rounded-lg file:border-0 file:bg-primary/10 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary hover:file:bg-primary/20" { disabledAttr(!canWrite)... }></input>
+								<p class="t-caption text-ink-3">PNG, JPG, WEBP, GIF, atau ICO (maks. 2 MB). Disarankan persegi (mis. 128×128 px). Dipakai untuk favicon tab, sidebar, dan halaman masuk.</p>
+								if all.Company.FaviconKey != "" && canWrite {
+									<label class="flex cursor-pointer items-center gap-2 t-caption text-danger">
+										<input type="checkbox" name="remove_favicon" value="1" class="size-4 rounded border-line accent-danger"></input>
+										Hapus ikon kustom (kembali ke bawaan)
+									</label>
+								}
+							</div>
+						</div>
 					</div>
 					if canWrite {
 						<div class="sm:col-span-2">
